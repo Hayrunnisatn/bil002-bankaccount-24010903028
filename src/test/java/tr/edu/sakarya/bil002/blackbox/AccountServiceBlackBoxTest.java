@@ -1,5 +1,6 @@
 package tr.edu.sakarya.bil002.blackbox;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -7,6 +8,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import tr.edu.sakarya.bil002.service.AccountService;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import tr.edu.sakarya.bil002.model.Account;
 
 /**
  * Kara kutu testleri: yalnızca docs/GEREKSINIMLER.md belgesine bakarak yazılmalıdır.
@@ -23,17 +28,32 @@ class AccountServiceBlackBoxTest {
 
     @Test
     void deposit_gecerliMiktar_basarili() {
-        // TODO
+        // EP-01 | R-2.5: Geçerli tutar yatırılabilmeli
+        Account hesap = accountService.createAccount("Ali Veli", "STANDARD", 1000.0);
+        accountService.deposit(hesap.getAccountNumber(), 500.0);
+        double yeniBakiye = accountService.getAccount(hesap.getAccountNumber()).getBalance();
+        assertEquals(1500.0, yeniBakiye, 0.001);
     }
 
+    @Tag("hata")
     @Test
     void deposit_sifirMiktar_reddedilmeli() {
-        // TODO
+        // EP-02 | R-2.2: 0 TL yatırma reddedilmeli, bakiye değişmemeli (G-4). Rapor: H-01
+        Account hesap = accountService.createAccount("Ayşe Kaya", "STANDARD", 1000.0);
+        assertThrows(Exception.class,
+                () -> accountService.deposit(hesap.getAccountNumber(), 0.0));
+        double bakiye = accountService.getAccount(hesap.getAccountNumber()).getBalance();
+        assertEquals(1000.0, bakiye, 0.001);
     }
 
     @Test
     void deposit_negatifMiktar_reddedilmeli() {
-        // TODO
+        // EP-03 | R-2.2: Negatif tutar yatırma reddedilmeli, bakiye değişmemeli (G-4)
+        Account hesap = accountService.createAccount("Mehmet Demir", "STANDARD", 1000.0);
+        assertThrows(Exception.class,
+                () -> accountService.deposit(hesap.getAccountNumber(), -100.0));
+        double bakiye = accountService.getAccount(hesap.getAccountNumber()).getBalance();
+        assertEquals(1000.0, bakiye, 0.001);
     }
 
     @Test
