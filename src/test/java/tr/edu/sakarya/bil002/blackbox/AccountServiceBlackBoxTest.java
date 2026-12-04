@@ -324,4 +324,115 @@ class AccountServiceBlackBoxTest {
         assertEquals(0.0, accountService.getAccount(kaynak.getAccountNumber()).getBalance(), 0.001);
         assertEquals(1500.0, accountService.getAccount(hedef.getAccountNumber()).getBalance(), 0.001);
     }
+
+    // ===================== EK EP TESTLERİ — Para çekme (R-3.x) =====================
+
+    @Test
+    void withdraw_sifirMiktar_reddedilmeli() {
+        // EP-06 | R-3.2, G-4: 0 TL çekim reddedilmeli, bakiye değişmemeli
+        Account hesap = accountService.createAccount("Cekim Bir", "STANDARD", 1000.0);
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 0.0));
+        assertEquals(1000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void withdraw_negatifMiktar_reddedilmeli() {
+        // EP-07 | R-3.2, G-4: negatif tutar çekim reddedilmeli, bakiye değişmemeli
+        Account hesap = accountService.createAccount("Cekim Iki", "STANDARD", 1000.0);
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), -100.0));
+        assertEquals(1000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Tag("hata")
+    @Test
+    void withdraw_dondurulmusHesap_reddedilmeli() {
+        // EP-08 | R-3.3, G-4: FROZEN hesaptan çekim reddedilmeli, bakiye değişmemeli. Rapor: H-07
+        Account hesap = accountService.createAccount("Cekim Uc", "STANDARD", 1000.0);
+        accountService.freezeAccount(hesap.getAccountNumber());
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 100.0));
+        assertEquals(1000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    // ===================== KARAR TABLOSU + BVA — Günlük çekim limiti (R-3.5, §3) =====================
+
+    @Test
+    void limit_standart_tamGunlukLimit_kabul() {
+        // DT-L1 | R-3.5, §3: STANDARD, gün içi toplam tam 5.000 TL (3.000 + 2.000) kabul edilmeli (limit dahil)
+        Account hesap = accountService.createAccount("Limit Bir", "STANDARD", 20000.0);
+        accountService.withdraw(hesap.getAccountNumber(), 3000.0);
+        accountService.withdraw(hesap.getAccountNumber(), 2000.0);
+        assertEquals(15000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void limit_standart_toplamLimitiAsan_reddedilmeli() {
+        // DT-L2 / BVA-07 | R-3.5: STANDARD, bugün 5.000 çekildikten sonra 0,01 TL daha reddedilmeli
+        Account hesap = accountService.createAccount("Limit Iki", "STANDARD", 20000.0);
+        accountService.withdraw(hesap.getAccountNumber(), 5000.0);
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 0.01));
+        assertEquals(15000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void limit_standart_tekSeferdeLimitiAsan_reddedilmeli() {
+        // DT-L3 / BVA-08 | R-3.5: STANDARD, tek seferde 5.000,01 TL çekim reddedilmeli
+        Account hesap = accountService.createAccount("Limit Uc", "STANDARD", 20000.0);
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 5000.01));
+        assertEquals(20000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Tag("hata")
+    @Test
+    void limit_premium_tamGunlukLimit_kabul() {
+        // DT-L4 / BVA-09 | R-3.5, §3: PREMIUM, tek seferde tam 20.000 TL çekim kabul edilmeli. Rapor: H-08
+        Account hesap = accountService.createAccount("Limit Dort", "PREMIUM", 30000.0);
+        accountService.withdraw(hesap.getAccountNumber(), 20000.0);
+        assertEquals(10000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void limit_premium_limitiAsan_reddedilmeli() {
+        // DT-L5 / BVA-10 | R-3.5, §3: PREMIUM, tek seferde 20.000,01 TL çekim reddedilmeli
+        Account hesap = accountService.createAccount("Limit Bes", "PREMIUM", 30000.0);
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 20000.01));
+        assertEquals(30000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void limit_basarisizDeneme_limiteSayilmamali() {
+        // DT-L6 | §3, §6: reddedilen (FAILED) çekim günlük limite sayılmaz.
+        // 6.000 denemesi reddedilir; ardından 5.000 çekim kabul edilmeli.
+        Account hesap = accountService.createAccount("Limit Alti", "STANDARD", 20000.0);
+        assertThrows(Exception.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 6000.0));
+        accountService.withdraw(hesap.getAccountNumber(), 5000.0);
+        assertEquals(15000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void limit_transfer_limiteSayilmamali() {
+        // DT-L7 | R-4.8, §3: transfer günlük çekim limitine sayılmaz.
+        // 5.000 transferden sonra aynı gün 5.000 çekim kabul edilmeli.
+        Account kaynak = accountService.createAccount("Limit Yedi", "STANDARD", 20000.0);
+        Account hedef = accountService.createAccount("Limit Yedi Hedef", "STANDARD", 0.0);
+        accountService.transfer(kaynak.getAccountNumber(), hedef.getAccountNumber(), 5000.0);
+        accountService.withdraw(kaynak.getAccountNumber(), 5000.0);
+        assertEquals(10000.0, accountService.getAccount(kaynak.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void transfer_gunlukLimittenBuyukTutar_kabul() {
+        // DT-L8 | R-4.8: transferin ayrı limiti yoktur; STANDARD hesaptan 6.000 TL transfer kabul edilmeli
+        Account kaynak = accountService.createAccount("Limit Sekiz", "STANDARD", 20000.0);
+        Account hedef = accountService.createAccount("Limit Sekiz Hedef", "STANDARD", 0.0);
+        accountService.transfer(kaynak.getAccountNumber(), hedef.getAccountNumber(), 6000.0);
+        assertEquals(14000.0, accountService.getAccount(kaynak.getAccountNumber()).getBalance(), 0.001);
+        assertEquals(6000.0, accountService.getAccount(hedef.getAccountNumber()).getBalance(), 0.001);
+    }
 }
