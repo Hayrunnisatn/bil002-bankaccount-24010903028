@@ -28,7 +28,7 @@ Hatayı yakalayan testler `@Tag("hata")` ile etiketlenmiştir.
 
 **Özet:** 70 test — 52 geçti (✔), 18 hata yakaladı (✘, `@Tag("hata")`). Gereksinimler belgesindeki tüm kurallar
 (R-1.x … R-10.x, §3 limitleri, §4.2 durum geçişleri, §6 işlem kaydı kuralları) en az bir testle kapsanmıştır.
-Bulunan hata sayısı: 11 (bkz. Bölüm 9).
+Bulunan hata sayısı: 11 (bkz. Bölüm 9; beyaz kutu ile bulunan H-12 için bkz. Bölüm 3).
 
 ### 2.1 Denklik Sınıfı Tablosu
 
@@ -152,12 +152,97 @@ Gereksinimler §4.2 tablosundaki 11 satırın tamamı test edilmiştir.
 ## 3. Beyaz Kutu Test Sonuçları
 (JaCoCo ekran görüntüsü ve açıklama)
 
-- Branch Coverage: %
-- Statement Coverage: %
+Beyaz kutu testleri `src/test/java/tr/edu/sakarya/bil002/whitebox/AccountServiceWhiteBoxTest.java` dosyasındadır
+(12 test, 2'si `@Tag("hata")`). `AccountService` ve `TransactionService` kaynak kodu incelenerek, JaCoCo raporunda
+kapsanmamış görünen dallar ve yalnızca test verisi kontrol edilerek sınanabilen zamana bağlı kural (G-6) hedeflenmiştir.
+Kapsam, `mvn test` ile tüm testler (etiketli ve etiketsiz) birlikte çalıştırılarak ölçülmüştür. CSV çıktısı:
+`docs/kapsama/jacoco.csv`.
+
+**`service` paketi (hedef: dal kapsamı ≥ %80):**
+
+| Ölçüm anı | Branch Coverage | Statement (Instruction) Coverage | Ekran görüntüsü |
+|-----------|-----------------|----------------------------------|-----------------|
+| Yalnızca kara kutu testleri (70 test) | %89 (48 dalın 43'ü) | %97 | `docs/img/jacoco_kara_kutu.png` |
+| Kara kutu + beyaz kutu testleri (82 test) | **%100 (48/48)** | **%98** | `docs/img/jacoco.png` |
+
+- Branch Coverage: **%100** (service paketi) — proje geneli %96
+- Statement Coverage: **%98** (service paketi) — proje geneli %64
+
+![JaCoCo — yalnızca kara kutu testleri](img/jacoco_kara_kutu.png)
+
+![JaCoCo — kara kutu + beyaz kutu testleri](img/jacoco.png)
+
+### 3.1 Kara kutu sonrası kapsanmamış dallar ve hedefleyen beyaz kutu testleri
 
 | Metot | Dal (koşul) | Test Metodu | Kapsandı mı? |
 |-------|-------------|-------------|--------------|
-| | | | |
+| `deposit` | `amount == null` → DOĞRU | WB-06 `deposit_nullTutar_reddedilmeli` | ✔ |
+| `withdraw` | `amount == null` → DOĞRU | WB-07 `withdraw_nullTutar_reddedilmeli` | ✔ |
+| `transfer` | `amount == null` → DOĞRU | WB-08 `transfer_nullTutar_reddedilmeli` | ✔ |
+| `transfer` | `amount <= 0` → DOĞRU (0 TL) | WB-09 `transfer_sifirTutar_reddedilmeli` | ✔ |
+| `transfer` | `amount <= 0` → DOĞRU (negatif) | WB-10 `transfer_negatifTutar_reddedilmeli` | ✔ |
+| `checkDailyWithdrawalLimit` | PREMIUM iç `if (total >= limit)` → YANLIŞ (limit altı çekim) | WB-05 `withdraw_gunlukLimitKontrol_premium` | ✔ |
+
+Not: Kapsam ölçümü, kara kutu aşamasında gözden kaçan bir kuralı ortaya çıkarmıştır: transferde 0/negatif tutar
+(R-4.1) hiç denenmemişti. Bu dallar WB-09/WB-10 ile kapsanmış ve uygulamanın doğru davrandığı görülmüştür.
+
+### 3.2 Tüm beyaz kutu testleri
+
+| Test ID | Test Metodu | Metot / Dal | Kural | Sonuç |
+|---------|-------------|-------------|-------|-------|
+| WB-01 | calculateInterest_standartHesap_dogruFaiz | `calculateInterest`: `PREMIUM ? 5 : 3` → YANLIŞ (STANDARD, %3) | R-8.2 | ✔ |
+| WB-02 | calculateInterest_premiumHesap_dogruFaiz | `calculateInterest`: `PREMIUM ? 5 : 3` → DOĞRU (PREMIUM, %5) | R-8.2 | ✔ |
+| WB-03 | calculateInterest_kusuratliBakiye_kurusDikkateAlinmali | `calculateInterest`: `getBalance().longValue()` (bakiyenin kuruşu) | R-8.3 | ✘ (H-09) |
+| WB-04 | withdraw_gunlukLimitKontrol_standart | `checkDailyWithdrawalLimit`: `else if (total > 5000)` → YANLIŞ ve DOĞRU | R-3.5 | ✔ |
+| WB-05 | withdraw_gunlukLimitKontrol_premium | `checkDailyWithdrawalLimit`: PREMIUM iç `if` → YANLIŞ ve DOĞRU | R-3.5 | ✔ |
+| WB-06 | deposit_nullTutar_reddedilmeli | `deposit`: `amount == null` | R-2.2 | ✔ |
+| WB-07 | withdraw_nullTutar_reddedilmeli | `withdraw`: `amount == null` | R-3.2 | ✔ |
+| WB-08 | transfer_nullTutar_reddedilmeli | `transfer`: `amount == null` | R-4.1 | ✔ |
+| WB-09 | transfer_sifirTutar_reddedilmeli | `transfer`: `amount <= 0` (0) | R-4.1 | ✔ |
+| WB-10 | transfer_negatifTutar_reddedilmeli | `transfer`: `amount <= 0` (negatif) | R-4.1 | ✔ |
+| WB-11 | gunlukLimit_bugunkuCekimler_sayilmali | `getDailyWithdrawalTotal`: bugün tarihli kayıt toplanır | §3 | ✔ |
+| WB-12 | gunlukLimit_dunkuCekimler_sayilmamali | `getDailyWithdrawalTotal`: dün tarihli kayıt toplanmamalı | G-6, §3 | ✘ (H-12) |
+
+**Zamana bağlı kural (G-6) nasıl test edildi?** Testte gerçekten bir gün beklenemeyeceği için başlangıç verisi
+kontrol edilmiştir: `TransactionRepository` teste enjekte edilerek, zaman damgası `LocalDateTime.now().minusDays(1)`
+olan bir WITHDRAWAL/SUCCESS kaydı doğrudan veritabanına yazılmıştır (`Transaction` varlığının `@PrePersist` metodu zaman
+damgası boşsa doldurduğu için verilen değer korunur). WB-11 aynı senaryoyu bugünün tarihiyle tekrarlayarak
+karşılaştırma sağlar.
+
+### 3.3 Kapsanamayan dallar ve nedenleri
+
+- **`service` paketi:** Kapsanmayan dal kalmamıştır (48/48). Yalnızca 2 komut kapsanmamıştır: `findAccount` ve
+  `getAllAccounts` metotlarının gövdeleri. Bu metotlar servis testlerinden çağrılmaz, controller katmanında
+  kullanılır ve dal içermez. Entegrasyon testleriyle (Bölüm 6) kapsanacaktır.
+- **`controller`, `dto`, `exception` paketleri:** Kapsamları düşüktür (%0–%16), çünkü kara ve beyaz kutu testleri
+  servis katmanını doğrudan çağırır; HTTP katmanı bu testlerde devreye girmez. Bu paketler hedefin dışındadır ve
+  MockMvc entegrasyon testleriyle kapsanacaktır.
+
+### 3.4 Kod incelemesiyle doğrulanan hata kök nedenleri
+
+Kara kutu testleriyle bulunan hataların kaynak koddaki nedenleri beyaz kutu incelemesiyle doğrulanmıştır
+(kodda değişiklik yapılmamıştır):
+
+| Hata | Metot | Koddaki neden |
+|------|-------|---------------|
+| H-01 | `deposit` | `amount < 0` kontrolü (doğrusu `<= 0`); aynı kontrol `withdraw`'da doğru yazılmış (`<= 0`) |
+| H-02 | `ensureSufficientBalance` | `amount >= balance` (doğrusu `amount > balance`) |
+| H-03 | `closeAccount` | Yalnızca "zaten kapalı mı" kontrolü var; bakiye kontrolü yok |
+| H-04 | `freezeAccount` | Yalnızca CLOSED kontrolü var; FROZEN durumu kontrol edilmiyor |
+| H-05 | `validateTransferParties` | Yalnızca kaynak hesabın ACTIVE olduğu kontrol ediliyor; hedef kontrol edilmiyor |
+| H-06 | `transfer` | Kaynak ve hedefin aynı hesap olup olmadığı kontrol edilmiyor |
+| H-07 | `withdraw` | `requireActive(account)` çağrısı yok (`deposit`'te var) |
+| H-08 | `checkDailyWithdrawalLimit` | PREMIUM için `total >= limit` (STANDARD'ta doğru: `total > limit`) |
+| H-09 | `calculateInterest` | `getBalance().longValue() * oran / 100 / 12`: bakiyenin kuruşu atılıyor ve tam sayı bölmesi yapılıyor; faiz tam TL'ye aşağı yuvarlanıyor |
+| H-10 | `createAccount` | `initialBalance`'ın negatif olup olmadığı kontrol edilmiyor |
+| H-11 | `TransactionService.record` | Durum her zaman `SUCCESS` yazılıyor; reddedilen denemeler için FAILED kaydı oluşturan kod yok |
+| H-12 | `TransactionService.getDailyWithdrawalTotal` | Tarih filtresi yok; hesabın tüm geçmiş başarılı çekimleri toplanıyor |
+
+**Ek gözlem (risk, testle kanıtlanmadı):** `generateAccountNumber` numarayı rastgele üretiyor
+(`1_000_000_000 + random.nextLong(9_000_000_000)`), ancak üretilen numaranın daha önce kullanılıp kullanılmadığını
+kontrol etmiyor ve `accountNumber` sütununda benzersizlik kısıtı bulunmuyor. Format kuralları (10 hane, ilk hane ≠ 0)
+kod gereği sağlanıyor; ancak R-1.5'teki "hiçbir koşulda iki hesap aynı numarayı almamalıdır" şartı kod düzeyinde
+garanti edilmiyor. Eşzamanlı hesap açma canlı serviste ayrıca denenecektir.
 
 ---
 
@@ -227,8 +312,9 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 | H-09 | Aylık faiz kuruşa yuvarlanmıyor, kuruşlar kayboluyor | R-8.3 | EP (gereksinimlerdeki örnek tablo) | Kritik |
 | H-10 | Negatif başlangıç bakiyesiyle hesap açılabiliyor | R-1.4 | BVA (alt sınırın hemen altı) | Yüksek |
 | H-11 | Reddedilen yatırma/çekim için FAILED işlem kaydı oluşmuyor | R-2.7, R-3.8, §6 | EP (§6 işlem kaydı tablosu) | Düşük |
+| H-12 | Günlük çekim limitine önceki günlerin çekimleri de sayılıyor | G-6, §3, R-3.5 | Beyaz kutu (test verisinin zamanını kontrol etme) | Yüksek |
 
-**Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 4 Yüksek (H-04, H-06, H-07, H-10) · 3 Orta (H-01, H-02, H-08) · 1 Düşük (H-11)
+**Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 5 Yüksek (H-04, H-06, H-07, H-10, H-12) · 3 Orta (H-01, H-02, H-08) · 1 Düşük (H-11)
 
 ### 9.2 Hata Kayıtları
 
@@ -316,8 +402,8 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
   | PREMIUM | 2.500,50 | 2.510,92 | 2.510,50 |
 
   INTEREST işlem kaydındaki tutar da 4,17 yerine 4,00 olarak kaydediliyor.
-- **Yakalayan test:** `AccountServiceBlackBoxTest.faiz_standart1000_ornek1`, `AccountServiceBlackBoxTest.faiz_premium1000_ornek2_yuvarlama`, `AccountServiceBlackBoxTest.faiz_premium2500_50_ornek4_yuvarlama`, `AccountServiceBlackBoxTest.faiz_islemKaydi_interestSuccess`
-- **Teknik:** EP (gereksinimlerdeki örnek tablonun tüm satırları). Faizi tam TL çıkan örnekler (12.000 → 30,00 ve 0 → 0,00) doğru sonuç verdiğinden, yalnızca kuruşlu faiz üreten örnekler hatayı ortaya çıkardı. Gözlenen değerler faizin tam TL'ye aşağı yuvarlandığını göstermektedir.
+- **Yakalayan test:** `AccountServiceBlackBoxTest.faiz_standart1000_ornek1`, `AccountServiceBlackBoxTest.faiz_premium1000_ornek2_yuvarlama`, `AccountServiceBlackBoxTest.faiz_premium2500_50_ornek4_yuvarlama`, `AccountServiceBlackBoxTest.faiz_islemKaydi_interestSuccess`, `AccountServiceWhiteBoxTest.calculateInterest_kusuratliBakiye_kurusDikkateAlinmali`
+- **Teknik:** EP (gereksinimlerdeki örnek tablonun tüm satırları) + beyaz kutu. Faizi tam TL çıkan örnekler (12.000 → 30,00 ve 0 → 0,00) doğru sonuç verdiğinden, yalnızca kuruşlu faiz üreten örnekler hatayı ortaya çıkardı. Kod incelemesi (Bölüm 3.4) iki nedeni gösterdi: bakiyenin kuruşu `longValue()` ile atılıyor ve tam sayı bölmesi yapılıyor. Beyaz kutu testi WB-03 (bakiye 1.000,99 → beklenen 1.003,49, gerçekleşen 1.002,99) birinci nedeni ayrıca kanıtladı.
 - **Etki:** Kritik (yanlış bakiye — müşteri her faiz uygulamasında kuruş kaybediyor)
 
 #### H-10 — Negatif başlangıç bakiyesiyle hesap açılabiliyor
@@ -337,6 +423,15 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 - **Yakalayan test:** `AccountServiceBlackBoxTest.gecmis_reddedilenYatirma_failedKaydi`, `AccountServiceBlackBoxTest.gecmis_reddedilenCekim_failedKaydi`
 - **Teknik:** EP (§6 işlem kaydı tablosunun satırları)
 - **Etki:** Düşük (kayıt eksikliği). Ayrıca bkz. Bölüm 2.3.2 L6 notu.
+
+#### H-12 — Günlük çekim limitine önceki günlerin çekimleri de sayılıyor
+- **İhlal edilen gereksinim:** G-6 ("Gün … 00:00:00 – 23:59:59 aralığıdır"), §3 ("Günlük çekim limiti hesaplanırken yalnızca o gün … yapılmış başarılı WITHDRAWAL işlemleri toplanır. Önceki günlerin çekimleri … limite dahil edilmez. Her gün limit sıfırlanır."), R-3.5
+- **Yeniden üretme:** STANDARD hesap aç (bakiye 20.000) → veritabanına **dün** tarihli 5.000 TL WITHDRAWAL/SUCCESS kaydı ekle → `withdraw(hesapNo, 100.0)`
+- **Beklenen:** Bugünkü çekim toplamı 0 olduğundan çekim kabul edilmeli, bakiye 19.900 olmalı
+- **Gerçekleşen:** `LimitExceededException: Günlük çekim limiti aşıldı: 5000.0 TL`
+- **Yakalayan test:** `AccountServiceWhiteBoxTest.gunlukLimit_dunkuCekimler_sayilmamali` (karşılaştırma: `gunlukLimit_bugunkuCekimler_sayilmali` ✔)
+- **Teknik:** Beyaz kutu. `TransactionService.getDailyWithdrawalTotal` incelendiğinde tarih filtresi olmadığı görüldü; test verisinin zaman damgası kontrol edilerek hata kanıtlandı. Kara kutu testlerinde zaman ilerletilemediği için bu hata yalnızca beyaz kutu yaklaşımıyla bulunabildi.
+- **Etki:** Yüksek (iş kuralının ihlali: günlük limit fiilen hesabın ömrü boyunca geçerli bir toplam limite dönüşüyor; limitini dolduran müşteri sonraki günlerde de çekim yapamıyor)
 
 ---
 
