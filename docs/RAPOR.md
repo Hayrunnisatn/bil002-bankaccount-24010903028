@@ -333,9 +333,60 @@ garanti edilmiyor. Eşzamanlı hesap açma canlı serviste ayrıca denenecektir.
 ## 5. BDD Senaryoları
 (Feature dosyalarının listesi ve açıklamaları)
 
+Senaryolar `src/test/resources/features/` altında, iş diliyle (Gherkin, Türkçe adım cümleleri) yazılmıştır. Örnek dosya
+(`ornek_senaryo.feature`) hariç **6 feature dosyası** vardır; her biri tek bir işleve odaklanır. Uygun yerlerde
+`Scenario Outline` + `Examples` kullanılmıştır (toplam 8 Outline). Kasıtlı bir hatayı yakalayan senaryolar `@hata`
+ile etiketlenmiştir. Çalıştırma: `CucumberRunnerTest` (JUnit 5 Platform), rapor: `target/cucumber-report.html`.
+
 | Feature Dosyası | Senaryo Sayısı | Açıklama | Sonuç |
 |-----------------|----------------|----------|-------|
-| | | | |
+| `hesap_acma.feature` | 4 senaryo (1 Outline) → 6 çalışma | Geçerli hesap açma (durum ACTIVE, numara formatı), bakiyesiz açılış (0 TL), geçersiz ad/tür (Outline: boş ad, `standard`, `GOLD`), negatif başlangıç bakiyesi | 5 ✔ · 1 ✘ `@hata` (H-10) |
+| `para_cekme.feature` | 4 senaryo (1 Outline) → 6 çalışma | Geçerli çekim + işlem kaydı, geçersiz tutarlar (Outline: 0, -100, bakiye+0,01), bakiyenin tamamını çekme, dondurulmuş hesaptan çekim | 4 ✔ · 2 ✘ `@hata` (H-02, H-07) |
+| `transfer.feature` | 5 senaryo (1 Outline) → 6 çalışma | Başarılı transfer, yetersiz bakiye, gönderen dondurulmuş, alıcı dondurulmuş/kapalı (Outline), aynı hesaba transfer | 3 ✔ · 3 ✘ `@hata` (H-05 ×2, H-06) |
+| `hesap_durumu.feature` | 3 senaryo (2 Outline) → 12 çalışma | §4.2 tablosu: izin verilen 4 geçiş, izin verilmeyen 7 geçiş, dondurma/çözmenin bakiyeyi değiştirmemesi | 9 ✔ · 3 ✘ `@hata` (H-03 ×2, H-04) |
+| `faiz.feature` | 3 senaryo (1 Outline) → 7 çalışma | Gereksinimler §5.8'deki 5 örnek (Outline), faiz işlem kaydı, dondurulmuş hesaba faiz | 4 ✔ · 3 ✘ `@hata` (H-09) |
+| `gunluk_limit.feature` | 4 senaryo (2 Outline) → 6 çalışma | STANDARD/PREMIUM tam sınırda ve sınırı 0,01 aşan çekim, gün içi çekimlerin toplanması, reddedilen denemenin limite sayılmaması | 5 ✔ · 1 ✘ `@hata` (H-08) |
+| *`ornek_senaryo.feature` (verilen örnek)* | 2 senaryo | Geçerli para yatırma, dondurulmuş hesaba yatırma | 2 ✔ |
+| **Toplam** | **25 senaryo → 45 çalışma** | | **32 ✔ · 13 ✘ `@hata`** |
+
+`mvn test -DexcludedGroups=hata` ile `@hata` dışındaki 32 senaryonun tamamı geçmektedir.
+
+**Senaryo örneği** (`transfer.feature`):
+
+```gherkin
+@hata
+Scenario Outline: Alıcı hesap aktif değilken transfer girişimi
+  Given gönderen hesap aktif ve bakiyesi 1000 TL
+  And alıcı hesap <durum> ve bakiyesi 0 TL
+  When gönderen hesaptan alıcı hesaba 300 TL transfer edilmeye çalışılır
+  Then işlem reddedilmeli
+  And gönderen hesabın bakiyesi 1000 TL olmalı
+
+  Examples:
+    | durum       |
+    | dondurulmuş |
+    | kapalı      |
+```
+
+**`@hata` etiketinin `Examples` bloğuna konması:** Aynı senaryonun bazı satırları doğru, bazıları hatalı çalıştığında
+etiket senaryonun tamamına değil, yalnızca hatalı satırları içeren ayrı bir `Examples` bloğuna konmuştur
+(`hesap_durumu.feature`, `faiz.feature`, `gunluk_limit.feature`). Örneğin faiz senaryosunda faizi tam TL çıkan
+örnekler (12.000 → 12.030, 0 → 0) etiketsiz blokta geçerken kuruşlu faiz çıkan üç örnek `@hata` bloğunda kırmızıdır.
+
+**Adım tanımları** (`src/test/java/tr/edu/sakarya/bil002/bdd/`):
+
+| Sınıf | Sorumluluğu |
+|-------|-------------|
+| `SenaryoBaglami` | Senaryo boyunca adım sınıfları arasında paylaşılan veri (`@ScenarioScope`): geçerli hesap, adlandırılmış hesaplar ("gönderen", "alıcı"), son yakalanan hata, işlem öncesi bakiye |
+| `OrtakAdimlar` | Birden fazla dosyada kullanılan adımlar: hesap hazırlama (durum/tür ile), bakiye, "işlem reddedilmeli / başarılı olmalı", işlem kaydı ve hesap durumu kontrolleri |
+| `ParaYatirmaAdimlari` | Verilen örnek sınıf; ortak adımlar `OrtakAdimlar`'a taşındı, yalnızca para yatırma adımları kaldı |
+| `ParaCekmeAdimlari`, `TransferAdimlari`, `HesapDurumuAdimlari`, `FaizAdimlari`, `HesapAcmaAdimlari` | İlgili işleve özgü adımlar |
+
+Her adım cümlesi yalnızca bir sınıfta tanımlıdır. "… yapılır" adımları işlemin başarılı olmasını bekler; "… yapılmaya
+çalışılır" adımları ise işlemi dener, olası hatayı saklar ve sonuç `Then` adımlarıyla doğrulanır.
+
+**Not:** Tutarlar feature dosyalarında Cucumber'ın `{double}` parametresinin beklediği biçimde ondalık noktayla
+yazılmıştır (ör. `1000.01` = 1.000,01 TL).
 
 ---
 
@@ -388,6 +439,11 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 | H-12 | Günlük çekim limitine önceki günlerin çekimleri de sayılıyor | G-6, §3, R-3.5 | Beyaz kutu (test verisinin zamanını kontrol etme) | Yüksek |
 
 **Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 5 Yüksek (H-04, H-06, H-07, H-10, H-12) · 3 Orta (H-01, H-02, H-08) · 1 Düşük (H-11)
+
+**BDD senaryolarıyla da yakalanan hatalar** (bkz. Bölüm 5): H-02 ve H-07 (`para_cekme.feature`), H-03 ve H-04
+(`hesap_durumu.feature`), H-05 ve H-06 (`transfer.feature`), H-08 (`gunluk_limit.feature`), H-09 (`faiz.feature`),
+H-10 (`hesap_acma.feature`). Böylece bu hatalar hem birim testleriyle hem de iş diliyle yazılmış senaryolarla
+gösterilmiştir.
 
 ### 9.2 Hata Kayıtları
 
