@@ -14,6 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import tr.edu.sakarya.bil002.model.Account;
 import tr.edu.sakarya.bil002.model.AccountStatus;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import tr.edu.sakarya.bil002.model.Transaction;
+import tr.edu.sakarya.bil002.model.TransactionStatus;
+import tr.edu.sakarya.bil002.model.TransactionType;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 /**
  * Kara kutu testleri: yalnızca docs/GEREKSINIMLER.md belgesine bakarak yazılmalıdır.
  * Kaynak kodu okumadan, girdi/çıktı davranışını test edin.
@@ -434,5 +442,286 @@ class AccountServiceBlackBoxTest {
         accountService.transfer(kaynak.getAccountNumber(), hedef.getAccountNumber(), 6000.0);
         assertEquals(14000.0, accountService.getAccount(kaynak.getAccountNumber()).getBalance(), 0.001);
         assertEquals(6000.0, accountService.getAccount(hedef.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    // ===================== EK EP/BVA — Hesap açma (R-1.x) =====================
+
+    @Test
+    void create_bosIsim_reddedilmeli() {
+        // EP-09 | R-1.1: boş ad ("") reddedilmeli
+        assertThrows(Exception.class, () -> accountService.createAccount("", "STANDARD", 100.0));
+    }
+
+    @Test
+    void create_sadeceBoslukIsim_reddedilmeli() {
+        // EP-10 | R-1.1: yalnızca boşluklardan oluşan ad reddedilmeli
+        assertThrows(Exception.class, () -> accountService.createAccount("   ", "STANDARD", 100.0));
+    }
+
+    @Test
+    void create_nullIsim_reddedilmeli() {
+        // EP-11 | R-1.1: null ad reddedilmeli
+        assertThrows(Exception.class, () -> accountService.createAccount(null, "STANDARD", 100.0));
+    }
+
+    @Test
+    void create_kucukHarfTur_reddedilmeli() {
+        // EP-12 | R-1.2: "standard" (küçük harf) birebir eşleşmediği için reddedilmeli
+        assertThrows(Exception.class, () -> accountService.createAccount("Tur Bir", "standard", 100.0));
+    }
+
+    @Test
+    void create_gecersizTur_reddedilmeli() {
+        // EP-13 | R-1.2: tanımsız hesap türü ("GOLD") reddedilmeli
+        assertThrows(Exception.class, () -> accountService.createAccount("Tur Iki", "GOLD", 100.0));
+    }
+
+    @Test
+    void create_nullTur_reddedilmeli() {
+        // EP-14 | R-1.2: null hesap türü reddedilmeli
+        assertThrows(Exception.class, () -> accountService.createAccount("Tur Uc", null, 100.0));
+    }
+
+    @Tag("hata")
+    @Test
+    void create_negatifBaslangicBakiyesi_reddedilmeli() {
+        // BVA-11 | R-1.4: başlangıç bakiyesi alt sınırının hemen altı (-0,01) reddedilmeli. Rapor: H-10
+        assertThrows(Exception.class, () -> accountService.createAccount("Bakiye Bir", "STANDARD", -0.01));
+    }
+
+    @Test
+    void create_sifirBaslangicBakiyesi_kabul() {
+        // BVA-12 | R-1.4: başlangıç bakiyesi 0 (sınırın kendisi) kabul edilmeli
+        Account hesap = accountService.createAccount("Bakiye Iki", "STANDARD", 0.0);
+        assertEquals(0.0, hesap.getBalance(), 0.001);
+    }
+
+    @Test
+    void create_nullBaslangicBakiyesi_sifirKabul() {
+        // EP-15 | R-1.3: initialBalance null ise bakiye 0.0 kabul edilmeli
+        Account hesap = accountService.createAccount("Bakiye Uc", "STANDARD", null);
+        assertEquals(0.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void create_yeniHesap_aktifNumaraGecerliGecmisBos() {
+        // EP-16 | R-1.5, R-1.6, R-1.7, §2.1: yeni hesap ACTIVE; numara 10 hane, yalnız rakam, ilk hane 0 değil;
+        // hesap açılışı için işlem kaydı oluşmaz
+        Account hesap = accountService.createAccount("Yeni Hesap", "PREMIUM", 250.0);
+        assertEquals(AccountStatus.ACTIVE, hesap.getStatus());
+        assertTrue(hesap.getAccountNumber().matches("[1-9][0-9]{9}"),
+                "Geçersiz hesap numarası formatı: " + hesap.getAccountNumber());
+        assertTrue(accountService.getTransactionHistory(hesap.getAccountNumber()).isEmpty(),
+                "Hesap açılışı için işlem kaydı oluşmamalı");
+    }
+
+    @Test
+    void create_cokSayidaHesap_numaralarBenzersizVeGecerli() {
+        // EP-17 | R-1.5, §2.1: 200 hesabın numaraları benzersiz ve formatı geçerli olmalı
+        Set<String> numaralar = new HashSet<>();
+        for (int i = 0; i < 200; i++) {
+            String no = accountService.createAccount("Toplu " + i, "STANDARD", 0.0).getAccountNumber();
+            assertTrue(no.matches("[1-9][0-9]{9}"), "Geçersiz hesap numarası formatı: " + no);
+            assertTrue(numaralar.add(no), "Tekrarlanan hesap numarası: " + no);
+        }
+    }
+
+    // ===================== EK BVA — PREMIUM yatırma limiti (R-2.4, §3) =====================
+
+    @Test
+    void deposit_premiumMaksimum_50000TL() {
+        // BVA-13 | R-2.4, §3: PREMIUM hesaba tek seferde tam 50.000 TL yatırılabilmeli (limit dahil)
+        Account hesap = accountService.createAccount("Premium Bir", "PREMIUM", 0.0);
+        accountService.deposit(hesap.getAccountNumber(), 50000.0);
+        assertEquals(50000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void deposit_premiumMaksimumuAsan_reddedilmeli() {
+        // BVA-14 | R-2.4, §3: PREMIUM hesaba 50.000,01 TL reddedilmeli, bakiye değişmemeli
+        Account hesap = accountService.createAccount("Premium Iki", "PREMIUM", 1000.0);
+        assertThrows(Exception.class,
+                () -> accountService.deposit(hesap.getAccountNumber(), 50000.01));
+        assertEquals(1000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    // ===================== EK EP — Faiz (R-8.x, belgedeki örnek tablo) =====================
+
+    @Tag("hata")
+    @Test
+    void faiz_standart1000_ornek1() {
+        // EP-18 | R-8.2, R-8.3, R-8.4: STANDARD 1.000,00 -> faiz 2,50 -> 1.002,50. Rapor: H-09
+        Account hesap = accountService.createAccount("Faiz Bir", "STANDARD", 1000.0);
+        accountService.calculateInterest(hesap.getAccountNumber());
+        assertEquals(1002.50, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Tag("hata")
+    @Test
+    void faiz_premium1000_ornek2_yuvarlama() {
+        // EP-19 | R-8.2, R-8.3: PREMIUM 1.000,00 -> 4,1666.. yarım yukarı 4,17 -> 1.004,17. Rapor: H-09
+        Account hesap = accountService.createAccount("Faiz Iki", "PREMIUM", 1000.0);
+        accountService.calculateInterest(hesap.getAccountNumber());
+        assertEquals(1004.17, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void faiz_standart12000_ornek3() {
+        // EP-20 | R-8.2, R-8.3: STANDARD 12.000,00 -> faiz 30,00 -> 12.030,00
+        Account hesap = accountService.createAccount("Faiz Uc", "STANDARD", 12000.0);
+        accountService.calculateInterest(hesap.getAccountNumber());
+        assertEquals(12030.00, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Tag("hata")
+    @Test
+    void faiz_premium2500_50_ornek4_yuvarlama() {
+        // EP-21 | R-8.2, R-8.3: PREMIUM 2.500,50 -> 10,41875 yarım yukarı 10,42 -> 2.510,92. Rapor: H-09
+        Account hesap = accountService.createAccount("Faiz Dort", "PREMIUM", 2500.50);
+        accountService.calculateInterest(hesap.getAccountNumber());
+        assertEquals(2510.92, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void faiz_sifirBakiye_ornek5() {
+        // EP-22 | R-8.3: STANDARD 0,00 -> faiz 0,00 -> 0,00
+        Account hesap = accountService.createAccount("Faiz Bes", "STANDARD", 0.0);
+        accountService.calculateInterest(hesap.getAccountNumber());
+        assertEquals(0.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void faiz_dondurulmusHesap_reddedilmeli() {
+        // EP-23 | R-8.1, G-4: FROZEN hesaba faiz uygulanmamalı, bakiye değişmemeli
+        Account hesap = accountService.createAccount("Faiz Alti", "STANDARD", 1000.0);
+        accountService.freezeAccount(hesap.getAccountNumber());
+        assertThrows(Exception.class, () -> accountService.calculateInterest(hesap.getAccountNumber()));
+        assertEquals(1000.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void faiz_kapaliHesap_reddedilmeli() {
+        // EP-24 | R-8.1: CLOSED hesaba faiz uygulanmamalı
+        Account hesap = accountService.createAccount("Faiz Yedi", "STANDARD", 0.0);
+        accountService.closeAccount(hesap.getAccountNumber());
+        assertThrows(Exception.class, () -> accountService.calculateInterest(hesap.getAccountNumber()));
+    }
+
+    @Tag("hata")
+    @Test
+    void faiz_islemKaydi_interestSuccess() {
+        // EP-25 | R-8.5, §6: faiz için INTEREST/SUCCESS kaydı oluşmalı, amount = faiz tutarı (4,17). Rapor: H-09
+        Account hesap = accountService.createAccount("Faiz Sekiz", "PREMIUM", 1000.0);
+        accountService.calculateInterest(hesap.getAccountNumber());
+        List<Transaction> gecmis = accountService.getTransactionHistory(hesap.getAccountNumber());
+        assertEquals(1, gecmis.size());
+        assertEquals(TransactionType.INTEREST, gecmis.get(0).getType());
+        assertEquals(TransactionStatus.SUCCESS, gecmis.get(0).getStatus());
+        assertEquals(4.17, gecmis.get(0).getAmount(), 0.001);
+        assertEquals(1004.17, gecmis.get(0).getBalanceAfter(), 0.001);
+    }
+
+    // ===================== EK EP — İşlem geçmişi ve kayıtlar (R-9.x, §6) =====================
+
+    @Test
+    void gecmis_basariliYatirma_successKaydi() {
+        // EP-26 | R-2.6, §6: başarılı yatırmada DEPOSIT/SUCCESS kaydı, balanceAfter = yeni bakiye
+        Account hesap = accountService.createAccount("Gecmis Bir", "STANDARD", 1000.0);
+        accountService.deposit(hesap.getAccountNumber(), 500.0);
+        List<Transaction> gecmis = accountService.getTransactionHistory(hesap.getAccountNumber());
+        assertEquals(1, gecmis.size());
+        assertEquals(TransactionType.DEPOSIT, gecmis.get(0).getType());
+        assertEquals(TransactionStatus.SUCCESS, gecmis.get(0).getStatus());
+        assertEquals(500.0, gecmis.get(0).getAmount(), 0.001);
+        assertEquals(1500.0, gecmis.get(0).getBalanceAfter(), 0.001);
+    }
+
+    @Tag("hata")
+    @Test
+    void gecmis_reddedilenYatirma_failedKaydi() {
+        // EP-27 | R-2.7, §6: reddedilen yatırmada DEPOSIT/FAILED kaydı, balanceAfter = değişmemiş bakiye. Rapor: H-11
+        Account hesap = accountService.createAccount("Gecmis Iki", "STANDARD", 1000.0);
+        assertThrows(Exception.class, () -> accountService.deposit(hesap.getAccountNumber(), -100.0));
+        List<Transaction> gecmis = accountService.getTransactionHistory(hesap.getAccountNumber());
+        assertEquals(1, gecmis.size());
+        assertEquals(TransactionType.DEPOSIT, gecmis.get(0).getType());
+        assertEquals(TransactionStatus.FAILED, gecmis.get(0).getStatus());
+        assertEquals(1000.0, gecmis.get(0).getBalanceAfter(), 0.001);
+    }
+
+    @Tag("hata")
+    @Test
+    void gecmis_reddedilenCekim_failedKaydi() {
+        // EP-28 | R-3.8, §6: reddedilen çekimde WITHDRAWAL/FAILED kaydı, balanceAfter = değişmemiş bakiye. Rapor: H-11
+        Account hesap = accountService.createAccount("Gecmis Uc", "STANDARD", 1000.0);
+        assertThrows(Exception.class, () -> accountService.withdraw(hesap.getAccountNumber(), 2000.0));
+        List<Transaction> gecmis = accountService.getTransactionHistory(hesap.getAccountNumber());
+        assertEquals(1, gecmis.size());
+        assertEquals(TransactionType.WITHDRAWAL, gecmis.get(0).getType());
+        assertEquals(TransactionStatus.FAILED, gecmis.get(0).getStatus());
+        assertEquals(1000.0, gecmis.get(0).getBalanceAfter(), 0.001);
+    }
+
+    @Test
+    void gecmis_transfer_ikiHesaptaKayit() {
+        // EP-29 | R-4.7, §6: başarılı transferde her iki hesapta TRANSFER/SUCCESS kaydı, ilgili yeni bakiye
+        Account kaynak = accountService.createAccount("Gecmis Dort", "STANDARD", 1000.0);
+        Account hedef = accountService.createAccount("Gecmis Dort Hedef", "STANDARD", 500.0);
+        accountService.transfer(kaynak.getAccountNumber(), hedef.getAccountNumber(), 300.0);
+        List<Transaction> kaynakGecmis = accountService.getTransactionHistory(kaynak.getAccountNumber());
+        List<Transaction> hedefGecmis = accountService.getTransactionHistory(hedef.getAccountNumber());
+        assertEquals(1, kaynakGecmis.size());
+        assertEquals(1, hedefGecmis.size());
+        assertEquals(TransactionType.TRANSFER, kaynakGecmis.get(0).getType());
+        assertEquals(TransactionStatus.SUCCESS, kaynakGecmis.get(0).getStatus());
+        assertEquals(700.0, kaynakGecmis.get(0).getBalanceAfter(), 0.001);
+        assertEquals(TransactionType.TRANSFER, hedefGecmis.get(0).getType());
+        assertEquals(TransactionStatus.SUCCESS, hedefGecmis.get(0).getStatus());
+        assertEquals(800.0, hedefGecmis.get(0).getBalanceAfter(), 0.001);
+    }
+
+    @Test
+    void gecmis_siralama_enYeniIlk() throws InterruptedException {
+        // EP-30 | R-9.3: işlem geçmişi tarihe göre azalan sırada (en yeni ilk) olmalı
+        Account hesap = accountService.createAccount("Gecmis Bes", "STANDARD", 1000.0);
+        accountService.deposit(hesap.getAccountNumber(), 100.0);
+        Thread.sleep(50); // iki işlemin zaman damgası ayrışsın diye
+        accountService.withdraw(hesap.getAccountNumber(), 50.0);
+        List<Transaction> gecmis = accountService.getTransactionHistory(hesap.getAccountNumber());
+        assertEquals(2, gecmis.size());
+        assertEquals(TransactionType.WITHDRAWAL, gecmis.get(0).getType());
+        assertEquals(TransactionType.DEPOSIT, gecmis.get(1).getType());
+    }
+
+    @Test
+    void gecmis_dondurmaCozme_kayitOlusturmaz() {
+        // EP-31 | §6: dondurma / çözme işlemleri işlem kaydı oluşturmaz
+        Account hesap = accountService.createAccount("Gecmis Alti", "STANDARD", 1000.0);
+        accountService.freezeAccount(hesap.getAccountNumber());
+        accountService.unfreezeAccount(hesap.getAccountNumber());
+        assertTrue(accountService.getTransactionHistory(hesap.getAccountNumber()).isEmpty(),
+                "Dondurma/çözme için işlem kaydı oluşmamalı");
+    }
+
+    @Test
+    void gecmis_kapaliHesap_sorgulanabilir() {
+        // EP-32 | R-9.4, §4.3: CLOSED hesabın işlem geçmişi sorgulanabilmeli (boş liste)
+        Account hesap = accountService.createAccount("Gecmis Yedi", "STANDARD", 0.0);
+        accountService.closeAccount(hesap.getAccountNumber());
+        assertTrue(accountService.getTransactionHistory(hesap.getAccountNumber()).isEmpty());
+    }
+
+    @Test
+    void gecmis_olmayanHesap_reddedilmeli() {
+        // EP-33 | R-9.1: var olmayan hesabın geçmişi istenince "hesap bulunamadı" hatası
+        // ("0000000000" geçerli formatta olmadığı için hiçbir hesaba ait olamaz)
+        assertThrows(Exception.class, () -> accountService.getTransactionHistory("0000000000"));
+    }
+
+    @Test
+    void sorgu_olmayanHesap_reddedilmeli() {
+        // EP-34 | R-10.2, R-2.1: var olmayan hesap sorgulanınca / para yatırılınca "hesap bulunamadı"
+        assertThrows(Exception.class, () -> accountService.getAccount("0000000000"));
+        assertThrows(Exception.class, () -> accountService.deposit("0000000000", 100.0));
     }
 }
