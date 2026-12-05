@@ -249,11 +249,84 @@ garanti edilmiyor. Eşzamanlı hesap açma canlı serviste ayrıca denenecektir.
 ## 4. TDD Uygulaması
 (Hangi özellik için, nasıl uygulandı)
 
-- **Özellik:**
-- **Kırmızı (Red):** Yazılan başarısız test ve hata çıktısı
-- **Yeşil (Green):** Testi geçiren en küçük kod değişikliği
-- **Yeniden düzenleme (Refactor):** Yapılan iyileştirme
+- **Özellik:** Hesap özeti — `GET /api/accounts/{accountNumber}/summary` (ödev rehberinde önerilen özelliklerden biri).
+  Yanıt örneği:
+
+  ```json
+  { "accountNumber": "4821093375", "totalDeposited": 500.0, "totalWithdrawn": 200.0, "transactionCount": 2 }
+  ```
+
+  Ödevde yalnızca "toplam yatırılan, toplam çekilen ve işlem sayısı" belirtildiği için ayrıntılar aşağıdaki gibi tanımlanmıştır:
+
+  | Alan | Tanım | Gerekçe |
+  |------|-------|---------|
+  | `totalDeposited` | Başarılı (SUCCESS) DEPOSIT kayıtlarının toplamı | Reddedilen yatırma hesaba para getirmez |
+  | `totalWithdrawn` | Başarılı (SUCCESS) WITHDRAWAL kayıtlarının toplamı | Reddedilen çekim hesaptan para çıkarmaz |
+  | `transactionCount` | İşlem geçmişindeki tüm kayıtların sayısı | R-9.2: işlem geçmişi tüm işlemleri içerir |
+  | Transfer ve faiz | Toplamlara dahil değil, işlem sayısına dahil | Ayrı işlem türleridir (TRANSFER, INTEREST); yatırma/çekme değildir |
+  | Hesap yoksa | 404 Not Found | Gereksinimler §7 ile tutarlı |
+
+  Testler: `src/test/java/tr/edu/sakarya/bil002/tdd/AccountSummaryTddTest.java` (MockMvc ile HTTP düzeyinde, 3 test).
+
+- **Kırmızı (Red):** Özellik yazılmadan önce yalnızca test dosyası eklendi:
+
+  | Test | Senaryo | Beklenen |
+  |------|---------|----------|
+  | TDD-01 `ozet_yatirmaVeCekim_toplamlarVeIslemSayisiDogru` | 1.000 TL ile açılan hesaba 500 yatırma, 200 çekim | 200 OK; totalDeposited 500, totalWithdrawn 200, transactionCount 2 |
+  | TDD-02 `ozet_transfer_toplamlaraDahilDegilIslemSayisinaDahil` | 300 TL transfer | 200 OK; totalDeposited 0, totalWithdrawn 0, transactionCount 1 |
+  | TDD-03 `ozet_olmayanHesap_404Donmeli` | Var olmayan hesap | 404 Not Found |
+
+  `mvn test -Dtest=AccountSummaryTddTest` çıktısı (BUILD FAILURE):
+
+  ```
+  Tests run: 3, Failures: 2, Errors: 0, Skipped: 0 <<< FAILURE! -- in tr.edu.sakarya.bil002.tdd.AccountSummaryTddTest
+  AccountSummaryTddTest.ozet_transfer_toplamlaraDahilDegilIslemSayisinaDahil <<< FAILURE!
+  java.lang.AssertionError: Status expected:<200> but was:<404>
+  AccountSummaryTddTest.ozet_yatirmaVeCekim_toplamlarVeIslemSayisiDogru <<< FAILURE!
+  java.lang.AssertionError: Status expected:<200> but was:<404>
+  ```
+
+  Endpoint henüz tanımlı olmadığı için istekler 404 ile sonuçlandı. **Not:** TDD-03 kırmızı aşamada da geçti, çünkü
+  tanımsız bir adres de 404 döndürür; bu test asıl anlamını (hesap bulunamadığında 404) yeşil aşamadan sonra kazanmıştır.
+
+- **Yeşil (Green):** Testleri geçiren en basit kod eklendi:
+  - `dto/AccountSummary.java` (yeni): yanıtı taşıyan `record` (accountNumber, totalDeposited, totalWithdrawn, transactionCount)
+  - `AccountService.getAccountSummary(...)` (yeni metot): işlem geçmişini alıp bir döngüde SUCCESS + DEPOSIT ve
+    SUCCESS + WITHDRAWAL kayıtlarını iki ayrı `if` ile topluyor; hesap yoksa mevcut `getTransactionHistory` üzerinden
+    `AccountNotFoundException` → 404
+  - `AccountController` (yeni endpoint): `@GetMapping("/{accountNumber}/summary")`
+
+  Sonuç: `Tests run: 3, Failures: 0, Errors: 0` — mevcut testler (`mvn test -DexcludedGroups=hata`) ve
+  `mvn checkstyle:check` (0 ihlal) da başarılı.
+
+- **Yeniden düzenleme (Refactor):** Davranış değiştirilmeden:
+  - Hesaplama, işlem kayıtlarından sorumlu `TransactionService`'e taşındı (`summarize(accountNumber)`);
+    `AccountService.getAccountSummary` yalnızca hesabın varlığını kontrol edip bu metodu çağırıyor.
+  - Döngüdeki birbirinin tekrarı iki `if`, tek bir yardımcı metotla değiştirildi:
+
+    ```java
+    private double sumOfSuccessful(List<Transaction> history, TransactionType type) {
+        return history.stream()
+                .filter(t -> t.getStatus() == TransactionStatus.SUCCESS && t.getType() == type)
+                .mapToDouble(Transaction::getAmount)
+                .sum();
+    }
+    ```
+  - Refactor sonrası 3 TDD testi, tüm mevcut testler ve checkstyle yeniden çalıştırıldı; hepsi yeşil kaldı.
+
 - **İlgili commit'ler:**
+
+  | Adım | Commit | Mesaj |
+  |------|--------|-------|
+  | Red | [`2f43c49`](https://github.com/Hayrunnisatn/bil002-bankaccount-24010903028/commit/2f43c49194bfe51b4621986081b3c97cb948b810) | `test(red): hesap ozeti icin basarisiz test` |
+  | Green | [`97f6480`](https://github.com/Hayrunnisatn/bil002-bankaccount-24010903028/commit/97f64803335923028f7a1338830e27f4376f2ad2) | `feat(green): hesap ozeti endpoint'i` |
+  | Refactor | [`20d67e3`](https://github.com/Hayrunnisatn/bil002-bankaccount-24010903028/commit/20d67e31810a88f6310f2842994a85aa40f91af4) | `refactor: ozet hesaplamasini TransactionService'e tasi` |
+
+  Üç commit yerelde sırayla atılıp tek seferde push edildi; böylece commit geçmişinde döngünün her adımı ayrı
+  görünürken CI yalnızca son (yeşil) commit için çalıştı.
+
+- **Kural uyumu:** `src/main` altında yalnızca bu özellik için ekleme yapılmıştır (`AccountSummary` dosyası, iki yeni
+  metot, bir yeni endpoint). Mevcut kod ve kasıtlı hatalar değiştirilmemiştir.
 
 ---
 
