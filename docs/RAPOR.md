@@ -26,7 +26,9 @@ dosyasındadır ve yalnızca Gereksinimler belgesi esas alınarak, kaynak kod ok
 Her test kendi hesabını oluşturur; reddedilen işlemlerde bakiyenin değişmediği (G-4) ayrıca doğrulanır.
 Hatayı yakalayan testler `@Tag("hata")` ile etiketlenmiştir.
 
-**Özet:** 40 test — 29 geçti (✔), 11 hata yakaladı (✘, `@Tag("hata")`). Bulunan hata sayısı: 8 (bkz. Bölüm 9).
+**Özet:** 70 test — 52 geçti (✔), 18 hata yakaladı (✘, `@Tag("hata")`). Gereksinimler belgesindeki tüm kurallar
+(R-1.x … R-10.x, §3 limitleri, §4.2 durum geçişleri, §6 işlem kaydı kuralları) en az bir testle kapsanmıştır.
+Bulunan hata sayısı: 11 (bkz. Bölüm 9).
 
 ### 2.1 Denklik Sınıfı Tablosu
 
@@ -40,9 +42,40 @@ Hatayı yakalayan testler `@Tag("hata")` ile etiketlenmiştir.
 | EP-06 | withdraw_sifirMiktar_reddedilmeli | R-3.2, G-4 | Çekim 0 TL | İstisna, bakiye 1000 | İstisna, bakiye 1000 | ✔ |
 | EP-07 | withdraw_negatifMiktar_reddedilmeli | R-3.2, G-4 | Çekim -100 TL | İstisna, bakiye 1000 | İstisna, bakiye 1000 | ✔ |
 | EP-08 | withdraw_dondurulmusHesap_reddedilmeli | R-3.3, G-4 | FROZEN hesaptan 100 TL çekim | İstisna, bakiye 1000 | İstisna fırlatılmadı, çekim yapıldı | ✘ (H-07) |
+| EP-09 | create_bosIsim_reddedilmeli | R-1.1 | ownerName = "" | İstisna | İstisna | ✔ |
+| EP-10 | create_sadeceBoslukIsim_reddedilmeli | R-1.1 | ownerName = "   " | İstisna | İstisna | ✔ |
+| EP-11 | create_nullIsim_reddedilmeli | R-1.1 | ownerName = null | İstisna | İstisna | ✔ |
+| EP-12 | create_kucukHarfTur_reddedilmeli | R-1.2 | accountType = "standard" | İstisna | İstisna | ✔ |
+| EP-13 | create_gecersizTur_reddedilmeli | R-1.2 | accountType = "GOLD" | İstisna | İstisna | ✔ |
+| EP-14 | create_nullTur_reddedilmeli | R-1.2 | accountType = null | İstisna | İstisna | ✔ |
+| EP-15 | create_nullBaslangicBakiyesi_sifirKabul | R-1.3 | initialBalance = null | Bakiye 0,0 | Bakiye 0,0 | ✔ |
+| EP-16 | create_yeniHesap_aktifNumaraGecerliGecmisBos | R-1.5, R-1.6, R-1.7, §2.1 | PREMIUM, 250 TL | ACTIVE; numara 10 hane, rakam, ilk hane ≠ 0; işlem geçmişi boş | Hepsi sağlandı | ✔ |
+| EP-17 | create_cokSayidaHesap_numaralarBenzersizVeGecerli | R-1.5, §2.1 | Art arda 200 hesap | Tüm numaralar benzersiz ve geçerli formatta | Sağlandı | ✔ |
+| EP-18 | faiz_standart1000_ornek1 | R-8.2, R-8.3, R-8.4 | STANDARD, 1.000,00 | Bakiye 1.002,50 | Bakiye 1.002,00 | ✘ (H-09) |
+| EP-19 | faiz_premium1000_ornek2_yuvarlama | R-8.2, R-8.3 | PREMIUM, 1.000,00 | Bakiye 1.004,17 | Bakiye 1.004,00 | ✘ (H-09) |
+| EP-20 | faiz_standart12000_ornek3 | R-8.2, R-8.3 | STANDARD, 12.000,00 | Bakiye 12.030,00 | Bakiye 12.030,00 | ✔ |
+| EP-21 | faiz_premium2500_50_ornek4_yuvarlama | R-8.2, R-8.3 | PREMIUM, 2.500,50 | Bakiye 2.510,92 | Bakiye 2.510,50 | ✘ (H-09) |
+| EP-22 | faiz_sifirBakiye_ornek5 | R-8.3 | STANDARD, 0,00 | Bakiye 0,00 | Bakiye 0,00 | ✔ |
+| EP-23 | faiz_dondurulmusHesap_reddedilmeli | R-8.1, G-4 | FROZEN, 1.000 | İstisna, bakiye 1.000 | İstisna, bakiye 1.000 | ✔ |
+| EP-24 | faiz_kapaliHesap_reddedilmeli | R-8.1 | CLOSED hesap | İstisna | İstisna | ✔ |
+| EP-25 | faiz_islemKaydi_interestSuccess | R-8.5, §6 | PREMIUM, 1.000 → faiz | 1 kayıt: INTEREST / SUCCESS, amount 4,17 | Kayıt türü ve durumu doğru, amount 4,00 | ✘ (H-09) |
+| EP-26 | gecmis_basariliYatirma_successKaydi | R-2.6, §6 | 1.000 + 500 yatırma | DEPOSIT / SUCCESS, balanceAfter 1.500 | Doğru | ✔ |
+| EP-27 | gecmis_reddedilenYatirma_failedKaydi | R-2.7, §6 | -100 yatırma (reddedilir) | 1 kayıt: DEPOSIT / FAILED, balanceAfter 1.000 | Hiç kayıt oluşmadı | ✘ (H-11) |
+| EP-28 | gecmis_reddedilenCekim_failedKaydi | R-3.8, §6 | Bakiye 1.000, 2.000 çekim (reddedilir) | 1 kayıt: WITHDRAWAL / FAILED, balanceAfter 1.000 | Hiç kayıt oluşmadı | ✘ (H-11) |
+| EP-29 | gecmis_transfer_ikiHesaptaKayit | R-4.7, §6 | 300 TL transfer | Her iki hesapta TRANSFER / SUCCESS; balanceAfter 700 / 800 | Doğru | ✔ |
+| EP-30 | gecmis_siralama_enYeniIlk | R-9.3 | Önce yatırma, sonra çekim | Liste: [WITHDRAWAL, DEPOSIT] | Doğru | ✔ |
+| EP-31 | gecmis_dondurmaCozme_kayitOlusturmaz | §6 | freeze + unfreeze | İşlem geçmişi boş | Boş | ✔ |
+| EP-32 | gecmis_kapaliHesap_sorgulanabilir | R-9.4 | CLOSED hesabın geçmişi | Boş liste (hata yok) | Boş liste | ✔ |
+| EP-33 | gecmis_olmayanHesap_reddedilmeli | R-9.1 | Hesap no "0000000000" | İstisna (hesap bulunamadı) | İstisna | ✔ |
+| EP-34 | sorgu_olmayanHesap_reddedilmeli | R-10.2, R-2.1 | Hesap no "0000000000" (sorgu, yatırma) | İstisna | İstisna | ✔ |
 
-Denklik sınıfları: tutar için {tutar ≤ 0 → geçersiz (0 ve negatifler ayrı temsil edildi), 0 < tutar ≤ limit → geçerli,
-tutar > limit → geçersiz}; hesap durumu için {ACTIVE → geçerli, FROZEN → geçersiz, CLOSED → geçersiz}.
+Denklik sınıfları:
+- **Tutar:** {tutar ≤ 0 → geçersiz (0 ve negatifler ayrı temsil edildi), 0 < tutar ≤ limit → geçerli, tutar > limit → geçersiz}
+- **Hesap durumu:** {ACTIVE → geçerli, FROZEN → geçersiz, CLOSED → geçersiz}
+- **ownerName:** {dolu → geçerli, "" / yalnız boşluk / null → geçersiz}
+- **accountType:** {"STANDARD", "PREMIUM" → geçerli, küçük harf / tanımsız / null → geçersiz}
+- **initialBalance:** {null → 0 kabul, ≥ 0 → geçerli, < 0 → geçersiz}
+- **Faiz:** Gereksinimler §5.8'deki örnek tablonun 5 satırının her biri ayrı bir test olarak kullanıldı.
 
 ### 2.2 Sınır Değer Analizi Tablosu
 
@@ -58,6 +91,10 @@ tutar > limit → geçersiz}; hesap durumu için {ACTIVE → geçerli, FROZEN �
 | BVA-08 | limit_standart_tekSeferdeLimitiAsan_reddedilmeli | Günlük çekim toplamı (STANDARD) | ≤ 5.000 (R-3.5) | 5.000,01 | Red | Red | ✔ |
 | BVA-09 | limit_premium_tamGunlukLimit_kabul | Günlük çekim toplamı (PREMIUM) | ≤ 20.000 (R-3.5) | 20.000,00 | Kabul, bakiye 10.000 | Red: "Günlük çekim limiti aşıldı" | ✘ (H-08) |
 | BVA-10 | limit_premium_limitiAsan_reddedilmeli | Günlük çekim toplamı (PREMIUM) | ≤ 20.000 (R-3.5) | 20.000,01 | Red | Red | ✔ |
+| BVA-11 | create_negatifBaslangicBakiyesi_reddedilmeli | Başlangıç bakiyesi | ≥ 0 (R-1.4) | -0,01 | Red | Hesap açıldı | ✘ (H-10) |
+| BVA-12 | create_sifirBaslangicBakiyesi_kabul | Başlangıç bakiyesi | ≥ 0 (R-1.4) | 0,00 | Kabul | Kabul | ✔ |
+| BVA-13 | deposit_premiumMaksimum_50000TL | Yatırma tutarı (PREMIUM) | ≤ 50.000 (R-2.4, §3) | 50.000,00 | Kabul | Kabul | ✔ |
+| BVA-14 | deposit_premiumMaksimumuAsan_reddedilmeli | Yatırma tutarı (PREMIUM) | ≤ 50.000 (R-2.4, §3) | 50.000,01 | Red, bakiye 1.000 | Red, bakiye 1.000 | ✔ |
 
 ### 2.3 Karar Tablosu
 
@@ -87,6 +124,10 @@ Reddedilen transferlerde iki hesabın bakiyesinin de değişmediği doğrulanmı
 | Test ID | DT-L1 | DT-L2 | DT-L3 | DT-L4 | DT-L5 | DT-L6 | DT-L7 | DT-L8 |
 | Test Metodu | limit_standart_tamGunlukLimit_kabul | limit_standart_toplamLimitiAsan_reddedilmeli | limit_standart_tekSeferdeLimitiAsan_reddedilmeli | limit_premium_tamGunlukLimit_kabul | limit_premium_limitiAsan_reddedilmeli | limit_basarisizDeneme_limiteSayilmamali | limit_transfer_limiteSayilmamali | transfer_gunlukLimittenBuyukTutar_kabul |
 | Sonuç | ✔ | ✔ | ✔ | ✘ (H-08) | ✔ | ✔ | ✔ | ✔ |
+
+> **Not (L6):** Reddedilen işlemler için FAILED kaydı hiç oluşmadığından (H-11), L6 testinin geçmesi kısmen bu hatadan
+> kaynaklanıyor olabilir. Kural ("FAILED denemeler limite sayılmaz") gözlenen davranışla uyumludur, ancak FAILED kayıt
+> oluşturulduğunda limitin nasıl hesaplandığı ayrıca (beyaz kutu ile) doğrulanmalıdır.
 
 ### 2.4 Durum Geçiş Tablosu
 
@@ -183,6 +224,11 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 | H-06 | Aynı hesaba transfer reddedilmiyor | R-4.4 | Karar tablosu | Yüksek |
 | H-07 | Dondurulmuş hesaptan para çekilebiliyor | R-3.3, §4.3 | EP (geçersiz durum sınıfı) | Yüksek |
 | H-08 | PREMIUM hesapta tam 20.000 TL günlük çekim reddediliyor | R-3.5, §3 | Karar tablosu (hesap türü × tutar) + BVA | Orta |
+| H-09 | Aylık faiz kuruşa yuvarlanmıyor, kuruşlar kayboluyor | R-8.3 | EP (gereksinimlerdeki örnek tablo) | Kritik |
+| H-10 | Negatif başlangıç bakiyesiyle hesap açılabiliyor | R-1.4 | BVA (alt sınırın hemen altı) | Yüksek |
+| H-11 | Reddedilen yatırma/çekim için FAILED işlem kaydı oluşmuyor | R-2.7, R-3.8, §6 | EP (§6 işlem kaydı tablosu) | Düşük |
+
+**Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 4 Yüksek (H-04, H-06, H-07, H-10) · 3 Orta (H-01, H-02, H-08) · 1 Düşük (H-11)
 
 ### 9.2 Hata Kayıtları
 
@@ -257,6 +303,40 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 - **Yakalayan test:** `AccountServiceBlackBoxTest.limit_premium_tamGunlukLimit_kabul`
 - **Teknik:** Karar tablosu (hesap türü × tutar) + BVA. STANDARD hesapta tam 5.000 TL doğru kabul ediliyor (DT-L1); hata yalnızca PREMIUM'da.
 - **Etki:** Orta (sınır değerde yanlış davranış)
+
+#### H-09 — Aylık faiz kuruşa yuvarlanmıyor, kuruşlar kayboluyor
+- **İhlal edilen gereksinim:** R-8.3 ("Aylık faiz … kuruşa yuvarlanır (2 ondalık, yarım yukarı)"), §5.8 örnek tablosu
+- **Yeniden üretme:** STANDARD hesap aç (1.000,00) → `calculateInterest(hesapNo)`; aynısı PREMIUM 1.000,00 ve PREMIUM 2.500,50 ile
+- **Beklenen / Gerçekleşen:**
+
+  | Hesap | Bakiye | Beklenen yeni bakiye | Gerçekleşen |
+  |-------|--------|----------------------|-------------|
+  | STANDARD | 1.000,00 | 1.002,50 | 1.002,00 |
+  | PREMIUM | 1.000,00 | 1.004,17 | 1.004,00 |
+  | PREMIUM | 2.500,50 | 2.510,92 | 2.510,50 |
+
+  INTEREST işlem kaydındaki tutar da 4,17 yerine 4,00 olarak kaydediliyor.
+- **Yakalayan test:** `AccountServiceBlackBoxTest.faiz_standart1000_ornek1`, `AccountServiceBlackBoxTest.faiz_premium1000_ornek2_yuvarlama`, `AccountServiceBlackBoxTest.faiz_premium2500_50_ornek4_yuvarlama`, `AccountServiceBlackBoxTest.faiz_islemKaydi_interestSuccess`
+- **Teknik:** EP (gereksinimlerdeki örnek tablonun tüm satırları). Faizi tam TL çıkan örnekler (12.000 → 30,00 ve 0 → 0,00) doğru sonuç verdiğinden, yalnızca kuruşlu faiz üreten örnekler hatayı ortaya çıkardı. Gözlenen değerler faizin tam TL'ye aşağı yuvarlandığını göstermektedir.
+- **Etki:** Kritik (yanlış bakiye — müşteri her faiz uygulamasında kuruş kaybediyor)
+
+#### H-10 — Negatif başlangıç bakiyesiyle hesap açılabiliyor
+- **İhlal edilen gereksinim:** R-1.4 ("initialBalance negatif ise reddedilir")
+- **Yeniden üretme:** `createAccount("Bakiye Bir", "STANDARD", -0.01)`
+- **Beklenen:** Hesap açılmamalı (API'de 400)
+- **Gerçekleşen:** İstisna fırlatılmadı, hesap açıldı
+- **Yakalayan test:** `AccountServiceBlackBoxTest.create_negatifBaslangicBakiyesi_reddedilmeli`
+- **Teknik:** BVA (alt sınırın hemen altı). Sınırın kendisi (0) doğru kabul ediliyor (BVA-12).
+- **Etki:** Yüksek (negatif bakiyeli hesap oluşturulmasına izin veriliyor)
+
+#### H-11 — Reddedilen yatırma/çekim için FAILED işlem kaydı oluşmuyor
+- **İhlal edilen gereksinim:** R-2.7, R-3.8 ("Reddedilen denemede … FAILED durumunda işlem kaydı oluşturulur"), R-9.2, §6
+- **Yeniden üretme:** STANDARD hesap aç (1.000) → `deposit(hesapNo, -100.0)` (reddedilir) → `getTransactionHistory(hesapNo)`. Aynısı `withdraw(hesapNo, 2000.0)` (yetersiz bakiye) ile.
+- **Beklenen:** Geçmişte 1 kayıt: DEPOSIT (veya WITHDRAWAL) / FAILED, balanceAfter = 1.000
+- **Gerçekleşen:** İşlem geçmişi boş, hiç kayıt oluşmuyor
+- **Yakalayan test:** `AccountServiceBlackBoxTest.gecmis_reddedilenYatirma_failedKaydi`, `AccountServiceBlackBoxTest.gecmis_reddedilenCekim_failedKaydi`
+- **Teknik:** EP (§6 işlem kaydı tablosunun satırları)
+- **Etki:** Düşük (kayıt eksikliği). Ayrıca bkz. Bölüm 2.3.2 L6 notu.
 
 ---
 
