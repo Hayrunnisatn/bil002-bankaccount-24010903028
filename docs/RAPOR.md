@@ -237,6 +237,7 @@ Kara kutu testleriyle bulunan hataların kaynak koddaki nedenleri beyaz kutu inc
 | H-10 | `createAccount` | `initialBalance`'ın negatif olup olmadığı kontrol edilmiyor |
 | H-11 | `TransactionService.record` | Durum her zaman `SUCCESS` yazılıyor; reddedilen denemeler için FAILED kaydı oluşturan kod yok |
 | H-12 | `TransactionService.getDailyWithdrawalTotal` | Tarih filtresi yok; hesabın tüm geçmiş başarılı çekimleri toplanıyor |
+| H-13 | `AccountController.getAccount` | Servisin `getAccount` (404 fırlatan) metodu yerine `findAccount` (Optional) kullanılıyor; hesap yoksa `ResponseEntity.ok(null)` ile 200 dönülüyor (entegrasyon testiyle bulundu) |
 
 **Ek gözlem (risk, testle kanıtlanmadı):** `generateAccountNumber` numarayı rastgele üretiyor
 (`1_000_000_000 + random.nextLong(9_000_000_000)`), ancak üretilen numaranın daha önce kullanılıp kullanılmadığını
@@ -391,11 +392,121 @@ yazılmıştır (ör. `1000.01` = 1.000,01 TL).
 ---
 
 ## 6. Entegrasyon ve API Testleri
-(Postman koleksiyonu özeti)
 
-| Test ID | Metot | Endpoint | Beklenen Kod | Gerçekleşen Kod | Sonuç |
-|---------|-------|----------|--------------|-----------------|-------|
-| API-01 | | | | | ✔ / ✘ |
+API katmanı iki ayrı yolla test edilmiştir:
+
+1. **MockMvc entegrasyon testleri** (JUnit): `src/test/java/tr/edu/sakarya/bil002/integration/AccountControllerIntegrationTest.java`.
+   Uygulama `@SpringBootTest` + `MockMvc` ile ayağa kaldırılır. İstekler gerçek HTTP katmanından geçer:
+   controller → doğrulama (`@Valid`) → servis → `GlobalExceptionHandler` → JSON cevap.
+2. **Postman koleksiyonu**: `docs/postman/bankaccount.postman_collection.json` (ortam dosyası:
+   `docs/postman/yerel.postman_environment.json`). Çalışan uygulamaya (`mvn spring-boot:run`, `http://localhost:8080`)
+   gerçek HTTP istekleri gönderilir ve Collection Runner ile tek seferde çalıştırılır.
+
+Kara ve beyaz kutu testleri servis katmanını doğrudan çağırdığı için HTTP durum kodlarını, istek gövdesi doğrulamasını
+ve §7'deki hata JSON biçimini test edemez. Bu bölümdeki testler bu boşluğu kapatır.
+
+### 6.1 MockMvc entegrasyon testleri
+
+Her test kendi hesabını hazırlar (hazırlık servis üzerinden, test edilen işlem HTTP isteğiyle yapılır). Var olmayan hesap
+için `0000000000` numarası kullanılır. Durum kodu yanında cevap gövdesi de doğrulanır (bakiye, durum, hata JSON alanları
+`timestamp`, `status`, `error`, `message`, `path`).
+
+**Özet:** 32 test — 28 geçti (✔), 4 hata yakaladı (✘, `@Tag("hata")`). Hata yakalayan testlerden biri (API-01) yeni bir
+hatayı (H-13) ortaya çıkardı; diğer üçü kara kutuda bulunan hataların HTTP düzeyinde de görüldüğünü gösterir.
+
+| Test ID | Test metodu | Metot | Endpoint | Beklenen Kod | Gerçekleşen Kod | Sonuç |
+|---------|-------------|-------|----------|--------------|-----------------|-------|
+| API-01 | `getAccount_bulunamayan_404Donmeli` | GET | `/api/accounts/0000000000` | 404 | 200 (boş gövde) | ✘ (H-13) |
+| API-02 | `createAccount_gecerliIstek_201Donmeli` | POST | `/api/accounts` | 201 | 201 | ✔ |
+| API-03 | `deposit_aktifHesap_200Donmeli` | POST | `/api/accounts/{no}/deposit` (500) | 200, bakiye 1.500 | 200, bakiye 1.500 | ✔ |
+| API-04 | `deposit_eksikTutar_400VeHataFormati` | POST | `/api/accounts/{no}/deposit` (`{}`) | 400 + §7 hata JSON | 400 + §7 hata JSON | ✔ |
+| API-05 | `createAccount_bosIsim_400Donmeli` | POST | `/api/accounts` (boş ad) | 400 | 400 | ✔ |
+| API-06 | `createAccount_bozukJson_400Donmeli` | POST | `/api/accounts` (bozuk JSON) | 400 | 400 | ✔ |
+| API-07 | `getAllAccounts_200VeListeDonmeli` | GET | `/api/accounts` | 200, dizi | 200, dizi | ✔ |
+| API-08 | `getAccount_mevcutHesap_200Donmeli` | GET | `/api/accounts/{no}` | 200 | 200 | ✔ |
+| API-09 | `deposit_dondurulmusHesap_409Donmeli` | POST | `/api/accounts/{no}/deposit` (FROZEN) | 409 | 409 | ✔ |
+| API-10 | `deposit_limitAsimi_422Donmeli` | POST | `/api/accounts/{no}/deposit` (10.000,01) | 422 | 422 | ✔ |
+| API-11 | `deposit_olmayanHesap_404Donmeli` | POST | `/api/accounts/0000000000/deposit` | 404 | 404 | ✔ |
+| API-12 | `deposit_sifirTutar_400Donmeli` | POST | `/api/accounts/{no}/deposit` (0) | 400 | 200 | ✘ (H-01) |
+| API-13 | `withdraw_gecerliCekim_200Donmeli` | POST | `/api/accounts/{no}/withdraw` (200) | 200, bakiye 800 | 200, bakiye 800 | ✔ |
+| API-14 | `withdraw_yetersizBakiye_422Donmeli` | POST | `/api/accounts/{no}/withdraw` (bakiye + 0,01) | 422 | 422 | ✔ |
+| API-15 | `withdraw_dondurulmusHesap_409Donmeli` | POST | `/api/accounts/{no}/withdraw` (FROZEN) | 409 | 200 | ✘ (H-07) |
+| API-16 | `freeze_aktifHesap_200VeFrozen` | POST | `/api/accounts/{no}/freeze` | 200, FROZEN | 200, FROZEN | ✔ |
+| API-17 | `freeze_kapaliHesap_409Donmeli` | POST | `/api/accounts/{no}/freeze` (CLOSED) | 409 | 409 | ✔ |
+| API-18 | `unfreeze_dondurulmusHesap_200VeActive` | POST | `/api/accounts/{no}/unfreeze` | 200, ACTIVE | 200, ACTIVE | ✔ |
+| API-19 | `unfreeze_aktifHesap_409Donmeli` | POST | `/api/accounts/{no}/unfreeze` (ACTIVE) | 409 | 409 | ✔ |
+| API-20 | `close_sifirBakiye_200VeClosed` | POST | `/api/accounts/{no}/close` (bakiye 0) | 200, CLOSED | 200, CLOSED | ✔ |
+| API-21 | `close_zatenKapali_409Donmeli` | POST | `/api/accounts/{no}/close` (CLOSED) | 409 | 409 | ✔ |
+| API-22 | `interest_aktifHesap_200Donmeli` | POST | `/api/accounts/{no}/interest` (12.000) | 200, bakiye 12.030 | 200, bakiye 12.030 | ✔ |
+| API-23 | `interest_dondurulmusHesap_409Donmeli` | POST | `/api/accounts/{no}/interest` (FROZEN) | 409 | 409 | ✔ |
+| API-24 | `transactions_islemGecmisi_200VeListe` | GET | `/api/accounts/{no}/transactions` | 200, DEPOSIT kaydı | 200, DEPOSIT kaydı | ✔ |
+| API-25 | `transactions_olmayanHesap_404Donmeli` | GET | `/api/accounts/0000000000/transactions` | 404 | 404 | ✔ |
+| API-26 | `transfer_gecerliIstek_200VeMesaj` | POST | `/api/transactions/transfer` | 200 + mesaj; bakiyeler 700 / 800 | 200 + mesaj; 700 / 800 | ✔ |
+| API-27 | `transfer_eksikAlan_400Donmeli` | POST | `/api/transactions/transfer` (toAccount yok) | 400 | 400 | ✔ |
+| API-28 | `transfer_olmayanHedef_404Donmeli` | POST | `/api/transactions/transfer` (hedef yok) | 404 | 404 | ✔ |
+| API-29 | `transfer_yetersizBakiye_422Donmeli` | POST | `/api/transactions/transfer` (yetersiz bakiye) | 422 | 422 | ✔ |
+| API-30 | `transfer_ayniHesap_400Donmeli` | POST | `/api/transactions/transfer` (aynı hesap) | 400 | 200 | ✘ (H-06) |
+| API-31 | `transactionsAlternatif_200Donmeli` | GET | `/api/transactions/{no}` | 200 | 200 | ✔ |
+| API-32 | `transactionsAlternatif_olmayanHesap_404Donmeli` | GET | `/api/transactions/0000000000` | 404 | 404 | ✔ |
+
+`GET /api/accounts/{no}/summary` uç noktası TDD testleriyle (Bölüm 4) kapsanmaktadır.
+
+### 6.2 Postman koleksiyonu
+
+Koleksiyon 6 klasörde 42 istekten ve 74 `pm.test` kontrolünden oluşur. Temel adres `{{baseUrl}}` ortam değişkeniyle
+verilir; yerel ortamda `http://localhost:8080`, canlı serviste ise öğrenciye özel adres kullanılır (canlı ortam dosyası
+token içerdiği için repoya eklenmemiştir).
+
+**İstek zincirleme:** Hesap açan istekler cevaptaki `accountNumber` değerini `pm.environment.set(...)` ile bir değişkene
+kaydeder (`hesapNo`, `cekimNo`, `limitNo`, `premiumNo`, `hedefNo`, `faizNo`); sonraki istekler bu numarayı adreste veya
+gövdede kullanır. Örneğin `01 - Hesap aç` hesabı oluşturup numarasını `hesapNo`'ya yazar, `02 - Hesap bilgisi` ise
+`GET {{baseUrl}}/api/accounts/{{hesapNo}}` ile aynı hesabın döndüğünü doğrular. Her klasör kendi hesabını açtığı için
+koleksiyon tekrar tekrar çalıştırılabilir.
+
+| Klasör | İstekler | Kapsam |
+|--------|----------|--------|
+| 1 - Hesap açma ve okuma | 01–07 | Hesap aç, oku, listele; geçersiz tür, boş ad, negatif bakiye, olmayan hesap |
+| 2 - Para yatırma | 08–13 | Geçerli yatırma, 0 TL, limit üstü, eksik alan, olmayan hesap, bakiyenin değişmediği |
+| 3 - Para çekme ve günlük limit | 14–23 | Geçerli çekim, yetersiz bakiye, negatif tutar, tüm bakiye, STANDARD 5.000 sınırı, PREMIUM 20.000 sınırı |
+| 4 - Transfer | 24–30 | Geçerli transfer ve iki tarafın bakiyesi, aynı hesap, yetersiz bakiye, eksik alan |
+| 5 - Hesap durumları | 31–38 | Dondur, dondurulmuş hesapta yatırma/çekme/transfer, tekrar dondur, aktifleştir, bakiyeli hesabı kapat |
+| 6 - Faiz, özet ve işlem geçmişi | 39–42 | Aylık faiz, hesap özeti (TDD özelliği), işlem geçmişi |
+
+Adında `[HATA H-xx]` geçen 11 istek gereksinimdeki doğru davranışı bekler; kırmızı çıkmaları uygulamadaki hatayı gösterir.
+
+**Collection Runner sonucu (yerel, 6 Aralık 2026):** 42 istek, 74 test — **63 geçti, 11 kaldı, 0 script hatası**;
+toplam süre 5,5 sn, ortalama yanıt süresi 33 ms.
+
+![Postman Runner özeti](img/postman_ozet.png)
+
+| İstek | Beklenen | Gerçekleşen | Hata |
+|-------|----------|-------------|------|
+| 06 - Negatif başlangıç bakiyesi | 400 | 201 | H-10 |
+| 07 - Olmayan hesap | 404 | 200 | H-13 |
+| 09 - Sıfır TL yatır | 400 | 200 | H-01 |
+| 18 - Bakiyenin tamamını çek | 200 | 422 | H-02 |
+| 23 - PREMIUM tam 20.000 çek | 200 | 422 | H-08 |
+| 28 - Aynı hesaba transfer | 400 | 200 | H-06 |
+| 33 - Dondurulmuştan para çek | 409 | 200 | H-07 |
+| 34 - Dondurulmuşa transfer | 409 | 200 | H-05 |
+| 35 - Tekrar dondur | 409 | 200 | H-04 |
+| 38 - Bakiyeli hesabı kapat | 409 | 200 | H-03 |
+| 40 - Aylık faiz %3 (1.000 TL) | bakiye 1.002,50 | bakiye 1.002 | H-09 |
+
+![Postman Runner — kalan testler (1)](img/postman_hatalar.png)
+
+![Postman Runner — kalan testler (2)](img/postman_hatalar2.png)
+
+### 6.3 Değerlendirme
+
+- **H-13 yalnızca HTTP katmanında görülebildi.** Servis katmanında var olmayan hesap doğru şekilde
+  `AccountNotFoundException` fırlatıyor (kara kutu EP-34). Hata controller'dadır: `GET /{accountNumber}` metodu
+  servisin `getAccount` metodu yerine `findAccount` (Optional) metodunu kullanıyor ve hesap yoksa `200 OK` dönüyor.
+- **Postman, 13 hatanın 11'ini bağımsız bir araçla ve gerçek HTTP üzerinden yeniden doğruladı.** H-11 (FAILED kaydı)
+  ve H-12 (önceki günlerin çekimleri) koleksiyona alınmadı: H-12 için zamanın ilerletilmesi gerekir; H-11 kara kutu ve
+  servis düzeyinde kanıtlanmıştır.
+- Doğru çalışan senaryolarda (`@Valid` alan kontrolleri, 404/409/422 eşlemeleri, §7 hata JSON biçimi) uygulama
+  gereksinimlere uygun davranmıştır.
 
 ---
 
@@ -437,13 +548,17 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 | H-10 | Negatif başlangıç bakiyesiyle hesap açılabiliyor | R-1.4 | BVA (alt sınırın hemen altı) | Yüksek |
 | H-11 | Reddedilen yatırma/çekim için FAILED işlem kaydı oluşmuyor | R-2.7, R-3.8, §6 | EP (§6 işlem kaydı tablosu) | Düşük |
 | H-12 | Günlük çekim limitine önceki günlerin çekimleri de sayılıyor | G-6, §3, R-3.5 | Beyaz kutu (test verisinin zamanını kontrol etme) | Yüksek |
+| H-13 | Var olmayan hesap sorgulanınca 404 yerine 200 OK dönüyor | R-10.2, §7 | API / entegrasyon testi (MockMvc) | Orta |
 
-**Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 5 Yüksek (H-04, H-06, H-07, H-10, H-12) · 3 Orta (H-01, H-02, H-08) · 1 Düşük (H-11)
+**Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 5 Yüksek (H-04, H-06, H-07, H-10, H-12) · 4 Orta (H-01, H-02, H-08, H-13) · 1 Düşük (H-11)
 
 **BDD senaryolarıyla da yakalanan hatalar** (bkz. Bölüm 5): H-02 ve H-07 (`para_cekme.feature`), H-03 ve H-04
 (`hesap_durumu.feature`), H-05 ve H-06 (`transfer.feature`), H-08 (`gunluk_limit.feature`), H-09 (`faiz.feature`),
 H-10 (`hesap_acma.feature`). Böylece bu hatalar hem birim testleriyle hem de iş diliyle yazılmış senaryolarla
 gösterilmiştir.
+
+**API düzeyinde de yakalanan hatalar** (bkz. Bölüm 6): MockMvc entegrasyon testleri H-01, H-06, H-07 ve H-13'ü;
+Postman koleksiyonu H-01…H-10 ve H-13'ü (11 hata) gerçek HTTP istekleriyle yeniden göstermiştir.
 
 ### 9.2 Hata Kayıtları
 
@@ -561,6 +676,15 @@ gösterilmiştir.
 - **Yakalayan test:** `AccountServiceWhiteBoxTest.gunlukLimit_dunkuCekimler_sayilmamali` (karşılaştırma: `gunlukLimit_bugunkuCekimler_sayilmali` ✔)
 - **Teknik:** Beyaz kutu. `TransactionService.getDailyWithdrawalTotal` incelendiğinde tarih filtresi olmadığı görüldü; test verisinin zaman damgası kontrol edilerek hata kanıtlandı. Kara kutu testlerinde zaman ilerletilemediği için bu hata yalnızca beyaz kutu yaklaşımıyla bulunabildi.
 - **Etki:** Yüksek (iş kuralının ihlali: günlük limit fiilen hesabın ömrü boyunca geçerli bir toplam limite dönüşüyor; limitini dolduran müşteri sonraki günlerde de çekim yapamıyor)
+
+#### H-13 — Var olmayan hesap sorgulanınca 404 yerine 200 OK dönüyor
+- **İhlal edilen gereksinim:** R-10.2 ("Hesap mevcut değilse `404 Not Found` döner"), §7 ("Hesap bulunamadı → `404 Not Found`")
+- **Yeniden üretme:** `GET /api/accounts/0000000000`
+- **Beklenen:** `404 Not Found` ve §7 biçiminde hata JSON'u
+- **Gerçekleşen:** `200 OK`, cevap gövdesi boş
+- **Yakalayan test:** `AccountControllerIntegrationTest.getAccount_bulunamayan_404Donmeli` (API-01); Postman `07 - Olmayan hesap (404) [HATA H-13]`
+- **Teknik:** API / entegrasyon testi. Servis katmanı doğru davranıyor (kara kutu EP-34'te `getAccount` istisna fırlatıyor); hata yalnızca HTTP katmanı test edildiğinde görüldü. Kod incelemesi (Bölüm 3.4) nedeni gösterdi: controller `findAccount` (Optional) kullanıp boş sonuçta `ResponseEntity.ok(null)` dönüyor. Aynı kontrolcüdeki diğer uç noktalar (`/deposit`, `/transactions` vb.) olmayan hesapta doğru şekilde 404 döndüğünden hata yalnızca bu uç noktaya özgüdür.
+- **Etki:** Orta (yanlış durum kodu: istemci hesabın bulunamadığını anlayamıyor, boş cevabı başarılı sanabilir)
 
 ---
 
