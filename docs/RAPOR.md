@@ -238,6 +238,8 @@ Kara kutu testleriyle bulunan hataların kaynak koddaki nedenleri beyaz kutu inc
 | H-11 | `TransactionService.record` | Durum her zaman `SUCCESS` yazılıyor; reddedilen denemeler için FAILED kaydı oluşturan kod yok |
 | H-12 | `TransactionService.getDailyWithdrawalTotal` | Tarih filtresi yok; hesabın tüm geçmiş başarılı çekimleri toplanıyor |
 | H-13 | `AccountController.getAccount` | Servisin `getAccount` (404 fırlatan) metodu yerine `findAccount` (Optional) kullanılıyor; hesap yoksa `ResponseEntity.ok(null)` ile 200 dönülüyor (entegrasyon testiyle bulundu) |
+| H-14 | `deposit` (ve `Account` varlığı) | Bakiye "oku → topla → yaz" biçiminde güncelleniyor (`setBalance(getBalance() + amount)`); `Account`'ta `@Version` (iyimser kilit) ya da satır kilidi (`SELECT … FOR UPDATE`) yok. Aynı anda çalışan iki işlem aynı eski bakiyeyi okuyup birbirinin yazdığını eziyor (kayıp güncelleme). Olası neden; performans testiyle bulundu |
+| H-15 | `transfer` | Aynı kilit eksikliği nedeniyle iki hesabın bakiyeleri eşzamanlı transferlerde birbirinin üzerine yazılıyor; ters yönlü transferler iki satırı ters sırada güncellediği için veritabanında kilit çakışması/kilitlenme oluşup genel `Exception` işleyicisine (500) düşüyor olabilir. Olası neden (sunucu logu görülemedi); performans testiyle bulundu |
 
 **Ek gözlem (risk, testle kanıtlanmadı):** `generateAccountNumber` numarayı rastgele üretiyor
 (`1_000_000_000 + random.nextLong(9_000_000_000)`), ancak üretilen numaranın daha önce kullanılıp kullanılmadığını
@@ -511,11 +513,81 @@ toplam süre 5,5 sn, ortalama yanıt süresi 33 ms.
 ---
 
 ## 7. Performans Testi Sonuçları
-(JMeter raporu özeti, grafik)
 
-| Senaryo | Kullanıcı Sayısı | Ort. Yanıt Süresi (ms) | 90p (ms) | Throughput (istek/sn) | Hata % |
-|---------|------------------|------------------------|----------|-----------------------|--------|
-| | | | | | |
+### 7.1 Test düzeni
+
+- **Araç:** Apache JMeter 5.6.3, komut satırı (non-GUI) modu. Test planı: `performans/bankaccount-yuk-testi.jmx`.
+- **Hedef:** Canlı servis (`https://lab.mykucukkara.com/s/<TOKEN>`, öğrenciye özel örnek). Adres, kullanıcı sayısı ve
+  süre komut satırından `-J` parametreleriyle verilir; token test planına ve sonuç dosyalarına yazılmamıştır.
+- **Yük:** 50 eşzamanlı sanal kullanıcı, 10 sn kademeli başlatma (ramp-up), her senaryo 60 sn. Senaryolar sırayla çalışır.
+- **Çalıştırma:** 7 Aralık 2026, 13:32–13:34. Komut:
+
+```
+jmeter -n -t performans/bankaccount-yuk-testi.jmx -Jprotokol=https -Jsunucu=lab.mykucukkara.com -Jport=443
+       -Jonek=/s/<TOKEN> -Jkullanici=50 -Jrampa=10 -Jsure=60 -Jjmeter.save.saveservice.url=false
+       -l performans/sonuclar/canli.jtl -e -o performans/sonuclar/rapor
+```
+
+| Adım | Ne yapar |
+|------|----------|
+| 0 - Hazırlık (setUp, 1 kez) | Bakiyesi 0 olan PREMIUM bir hesap (Senaryo A) ve 10.000'er TL'lik iki STANDARD hesap (Senaryo B) açar |
+| A - Aynı hesaba eşzamanlı para yatırma | 50 kullanıcı 60 sn boyunca **aynı** hesaba 10'ar TL yatırır |
+| B - Eşzamanlı karşılıklı transfer | 50 kullanıcı 60 sn boyunca iki hesap arasında A→B ve B→A 1'er TL transfer yapar |
+| 9 - Kontrol (tearDown, 1 kez) | **Tutarlılık:** A'da `bakiye = başarılı yatırma sayısı × 10`; B'de `A + B = 20.000` olmalıdır |
+
+Başarılı istek sayıları test boyunca ortak bir sayaçla (`AtomicLong`) tutulur; kontrol adımı bu sayıyı sunucudan okunan
+bakiyeyle karşılaştırır ve tutmazsa başarısız olur. Böylece test yalnızca hızı değil, eşzamanlı yük altında **verinin
+doğruluğunu** da ölçer.
+
+### 7.2 Sonuçlar (canlı servis, 50 kullanıcı)
+
+| Senaryo | Kullanıcı Sayısı | İstek | Ort. Yanıt Süresi (ms) | Medyan (ms) | 90p (ms) | 95p (ms) | Max (ms) | Throughput (istek/sn) | Hata % |
+|---------|------------------|-------|------------------------|-------------|----------|----------|----------|-----------------------|--------|
+| A - Para yatır 10 TL | 50 | 18.824 | 145,3 | 140 | 161 | 175 | 697 | 313,1 | 0,00 |
+| B - Transfer A → B 1 TL | 50 | 9.386 | 146,9 | 139 | 171 | 197 | 471 | 156,1 | 3,80 |
+| B - Transfer B → A 1 TL | 50 | 9.360 | 145,8 | 139 | 169 | 192 | 517 | 156,5 | 3,80 |
+| **Toplam** (hazırlık ve kontrol dahil) | 50 | **37.576** | **145,9** | **139** | **169** | **192** | **894** | **303,6** | **1,90** |
+
+APDEX (T = 500 ms) toplamda **0,981**'dir. Transferlerdeki 713 hatanın tamamı `500 Internal Server Error`
+("Beklenmeyen bir hata oluştu") cevabıdır; para yatırmada hiç hata yoktur. Kalan 2 hata, tutarlılık kontrollerinin
+kendisidir (aşağıda).
+
+**Tutarlılık kontrolü:**
+
+| Senaryo | Başarılı istek | Beklenen | Gerçekleşen | Fark |
+|---------|----------------|----------|-------------|------|
+| A - Aynı hesaba yatırma | 18.824 yatırma (hepsi 200 OK) | Bakiye 188.240 TL | Bakiye 117.250 TL | **−70.990 TL** (%37,7 kayıp) |
+| B - Karşılıklı transfer | 18.033 transfer | A + B = 20.000 TL | 9.991 + 10.023 = 20.014 TL | **+14 TL** (para yoktan oluştu) |
+
+![JMeter HTML rapor - özet](img/jmeter_dashboard.png)
+
+![JMeter HTML rapor - istatistik tablosu](img/jmeter_istatistik.png)
+
+![JMeter konsolu - tutarlılık kontrolü](img/jmeter_tutarlilik.png)
+
+Ham sonuçlar: `performans/sonuclar/canli.jtl`; HTML rapor: `performans/sonuclar/rapor/index.html`; 5 kullanıcıyla
+yapılan bağlantı denemesi: `performans/sonuclar/canli-deneme.jtl`.
+
+### 7.3 Yerel ön deneme
+
+Test planı canlı servise uygulanmadan önce yerelde (`localhost`, JMeter arayüzü, 5 kullanıcı, senaryo başına 10 sn)
+denenmiştir. Aynı tutarsızlıklar küçük yükte de ortaya çıktı: Senaryo A'da 3.561 başarılı yatırmaya karşın bakiye
+35.610 TL yerine 8.670 TL oldu (−26.940 TL); Senaryo B'de toplam 20.043 TL oldu (+43 TL) ve transferlerin ~%5'i 500
+döndü. Canlı serviste 5 kullanıcıyla yapılan bağlantı denemesi de aynı yönde sonuç verdi (−210 TL; toplam 19.998 TL).
+Ekran görüntüleri: `performans/sonuclar/yerel/`.
+
+### 7.4 Değerlendirme
+
+- **Darboğaz yok:** 50 eşzamanlı kullanıcıda isteklerin %90'ı 170 ms, %99'u yaklaşık 250 ms altında yanıtlandı; saniyede
+  ~300 istek işlendi ve yanıt süreleri test boyunca kararlı kaldı. Sistem hız açısından bu yükü rahatça kaldırıyor.
+- **Eşzamanlılık iki ciddi hataya yol açtı:**
+  1. **H-14:** Aynı hesaba eşzamanlı yatırmalarda sunucu her isteğe "başarılı" dediği hâlde tutarların %38'i bakiyeye
+     yansımadı (kayıp güncelleme). Hata oranı %0 göründüğü için bu kayıp yalnızca tutarlılık kontrolüyle fark edilebildi.
+  2. **H-15:** Eşzamanlı transferlerde iki hesabın toplam parası değişti (yerelde +43 TL, canlıda +14 TL ve denemede
+     −2 TL; yani para hem kaybolabiliyor hem yoktan oluşabiliyor) ve geçerli transferlerin %3,8'i 500 hatası aldı.
+- **Sonuç:** Yalnızca yanıt süresi ve hata yüzdesine bakılsaydı sistem "%98 başarılı ve hızlı" görünecekti. Tutarlılık
+  kontrolü sayesinde, tek kullanıcılı testlerin (kara/beyaz kutu, BDD, API, Postman) hiçbirinde görülemeyen iki kritik
+  veri bütünlüğü hatası bulunmuştur. Ayrıntılar Bölüm 9'dadır.
 
 ---
 
@@ -549,8 +621,10 @@ JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için
 | H-11 | Reddedilen yatırma/çekim için FAILED işlem kaydı oluşmuyor | R-2.7, R-3.8, §6 | EP (§6 işlem kaydı tablosu) | Düşük |
 | H-12 | Günlük çekim limitine önceki günlerin çekimleri de sayılıyor | G-6, §3, R-3.5 | Beyaz kutu (test verisinin zamanını kontrol etme) | Yüksek |
 | H-13 | Var olmayan hesap sorgulanınca 404 yerine 200 OK dönüyor | R-10.2, §7 | API / entegrasyon testi (MockMvc) | Orta |
+| H-14 | Aynı hesaba eşzamanlı para yatırmalarda tutarlar kayboluyor (kayıp güncelleme) | R-2.5 | Performans (JMeter yük testi + tutarlılık kontrolü) | Kritik |
+| H-15 | Eşzamanlı transferlerde toplam para değişiyor ve geçerli transferler 500 alıyor | G-5, R-4.6 | Performans (JMeter yük testi + tutarlılık kontrolü) | Kritik |
 
-**Etki dağılımı:** 3 Kritik (H-03, H-05, H-09) · 5 Yüksek (H-04, H-06, H-07, H-10, H-12) · 4 Orta (H-01, H-02, H-08, H-13) · 1 Düşük (H-11)
+**Etki dağılımı:** 5 Kritik (H-03, H-05, H-09, H-14, H-15) · 5 Yüksek (H-04, H-06, H-07, H-10, H-12) · 4 Orta (H-01, H-02, H-08, H-13) · 1 Düşük (H-11)
 
 **BDD senaryolarıyla da yakalanan hatalar** (bkz. Bölüm 5): H-02 ve H-07 (`para_cekme.feature`), H-03 ve H-04
 (`hesap_durumu.feature`), H-05 ve H-06 (`transfer.feature`), H-08 (`gunluk_limit.feature`), H-09 (`faiz.feature`),
@@ -559,6 +633,9 @@ gösterilmiştir.
 
 **API düzeyinde de yakalanan hatalar** (bkz. Bölüm 6): MockMvc entegrasyon testleri H-01, H-06, H-07 ve H-13'ü;
 Postman koleksiyonu H-01…H-10 ve H-13'ü (11 hata) gerçek HTTP istekleriyle yeniden göstermiştir.
+
+**Yalnızca eşzamanlı yük altında görülen hatalar** (bkz. Bölüm 7): H-14 ve H-15, tek kullanıcılı testlerde ortaya çıkmaz;
+JMeter ile 50 eşzamanlı kullanıcı altında, test sonunda bakiyelerin matematiksel tutarlılığı kontrol edilerek bulunmuştur.
 
 ### 9.2 Hata Kayıtları
 
@@ -685,6 +762,24 @@ Postman koleksiyonu H-01…H-10 ve H-13'ü (11 hata) gerçek HTTP istekleriyle y
 - **Yakalayan test:** `AccountControllerIntegrationTest.getAccount_bulunamayan_404Donmeli` (API-01); Postman `07 - Olmayan hesap (404) [HATA H-13]`
 - **Teknik:** API / entegrasyon testi. Servis katmanı doğru davranıyor (kara kutu EP-34'te `getAccount` istisna fırlatıyor); hata yalnızca HTTP katmanı test edildiğinde görüldü. Kod incelemesi (Bölüm 3.4) nedeni gösterdi: controller `findAccount` (Optional) kullanıp boş sonuçta `ResponseEntity.ok(null)` dönüyor. Aynı kontrolcüdeki diğer uç noktalar (`/deposit`, `/transactions` vb.) olmayan hesapta doğru şekilde 404 döndüğünden hata yalnızca bu uç noktaya özgüdür.
 - **Etki:** Orta (yanlış durum kodu: istemci hesabın bulunamadığını anlayamıyor, boş cevabı başarılı sanabilir)
+
+#### H-14 — Aynı hesaba eşzamanlı para yatırmalarda tutarlar kayboluyor (kayıp güncelleme)
+- **İhlal edilen gereksinim:** R-2.5 ("Başarılı işlemde: `yeni bakiye = eski bakiye + amount`")
+- **Yeniden üretme:** PREMIUM hesap aç (bakiye 0) → 50 eşzamanlı kullanıcı 60 sn boyunca aynı hesaba `POST /api/accounts/{no}/deposit` `{"amount": 10}` gönderir → test sonunda `GET /api/accounts/{no}` ile bakiye okunur (JMeter planı: `performans/bankaccount-yuk-testi.jmx`, Senaryo A)
+- **Beklenen:** Her başarılı (200 OK) yatırma bakiyeye yansımalı: 18.824 × 10 = **188.240 TL**
+- **Gerçekleşen:** Bakiye **117.250 TL**; 70.990 TL (%37,7) kayıp. İsteklerin hiçbiri hata almadı (hata %0). Yerel ön denemede (5 kullanıcı) de aynı hata görüldü: 3.561 yatırma, beklenen 35.610 TL, gerçek 8.670 TL.
+- **Yakalayan test:** JMeter `9 - Kontrol` → "bakiye = basarili yatirma x 10 mu?" (JSR223 Assertion)
+- **Teknik:** Performans / yük testi + tutarlılık kontrolü. Tek kullanıcılı testlerde istekler sırayla geldiği için görülemez. Kod incelemesi (Bölüm 3.4) olası nedeni gösterdi: bakiye kilitsiz "oku → topla → yaz" ile güncelleniyor.
+- **Etki:** Kritik (müşteriye "başarılı" denilip para kayboluyor; hata hiçbir yerde görünmüyor, sessiz veri kaybı)
+
+#### H-15 — Eşzamanlı transferlerde toplam para değişiyor ve geçerli transferler 500 alıyor
+- **İhlal edilen gereksinim:** G-5 ("İşlem birden fazla hesabı etkiliyorsa … ya tamamı gerçekleşir ya hiçbiri gerçekleşmez"), R-4.6 ("kaynak bakiyeden `amount` düşülür, hedef bakiyeye `amount` eklenir")
+- **Yeniden üretme:** 10.000'er TL'lik iki ACTIVE STANDARD hesap aç → 50 eşzamanlı kullanıcı 60 sn boyunca `POST /api/transactions/transfer` ile A→B ve B→A 1'er TL gönderir → test sonunda iki bakiye okunur (JMeter Senaryo B)
+- **Beklenen:** Transfer para yaratmaz/yok etmez: A + B = **20.000 TL**. Tüm istekler geçerli olduğundan (hesaplar aktif, bakiye yeterli) 200 dönmeli.
+- **Gerçekleşen:** A + B = 9.991 + 10.023 = **20.014 TL** (+14 TL). 18.746 transferin 713'ü (%3,8) `500 Internal Server Error` ("Beklenmeyen bir hata oluştu") aldı. Yerel ön denemede toplam 20.043 TL (+43 TL), canlı bağlantı denemesinde 19.998 TL (−2 TL) oldu; yani para hem kaybolabiliyor hem yoktan oluşabiliyor.
+- **Yakalayan test:** JMeter `9 - Kontrol` → "A + B = 20000 mi?" (JSR223 Assertion); 500 cevapları Senaryo B istatistiklerinde
+- **Teknik:** Performans / yük testi + tutarlılık kontrolü. Kod incelemesi (Bölüm 3.4) olası nedeni gösterdi: hesap satırları kilitlenmeden güncelleniyor; ters yönlü eşzamanlı transferler kilit çakışmasına yol açabiliyor. Sunucu logu canlı ortamda görülemediği için 500'ün kesin istisnası doğrulanamamıştır.
+- **Etki:** Kritik (bankanın toplam parası değişiyor; geçerli müşteri işlemleri rastgele başarısız oluyor)
 
 ---
 
