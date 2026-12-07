@@ -2,7 +2,7 @@
 
 **Öğrenci Adı:** Hayrunnisa TAN
 **Öğrenci No:** 24010903028
-**Tarih:**
+**Tarih:** 7 Aralık 2026
 **Kısım 1 Repo URL (BankAccount):** https://github.com/Hayrunnisatn/bil002-bankaccount-24010903028
 **Kısım 2 Repo URL (Selenium + Cucumber):**
 
@@ -11,11 +11,52 @@
 # KISIM 1 — BankAccount API Testleri
 
 ## 1. Statik Test Sonuçları
-(SonarQube / Checkstyle bulguları)
+
+Statik test, kodu çalıştırmadan inceleyerek yapılmıştır. Kapsam: `src/main/java` (uygulama kodu; testler hariç).
+Üç kaynak kullanılmıştır:
+
+1. **Checkstyle 10.17.0** (`checkstyle.xml`, `mvn checkstyle:check`; CI'da her push'ta da çalışır)
+2. **IntelliJ IDEA "Inspect Code"** (varsayılan "Project Default" profili, `src/main` dizini)
+3. **Elle kod incelemesi** (gereksinimlerle karşılaştırarak; kök neden analizi için bkz. Bölüm 3.4)
+
+**Checkstyle:** 0 ihlal (`You have 0 Checkstyle violations`, `BUILD SUCCESS`). Kod; içe aktarma düzeni, adlandırma,
+süslü parantez, boşluk, girinti ve 120 karakter satır uzunluğu kurallarına uygundur. Checkstyle yalnızca biçim/stil
+denetlediği için kasıtlı hataların hiçbirini göstermez.
+
+![Checkstyle sonucu](img/checkstyle.png)
+
+**IntelliJ incelemesi:** 41 uyarı (+108 yazım uyarısı; Türkçe metinler İngilizce sözlükle denetlendiği için dikkate
+alınmamıştır).
+
+| Grup | Uyarı | Değerlendirme |
+|------|-------|---------------|
+| JPA – Unresolved database references | 2 | Yanlış alarm: IDE'de veritabanı bağlantısı tanımlı olmadığı için `accounts` / `transactions` tabloları çözümlenemiyor; tablolar çalışma anında H2'de oluşturuluyor |
+| Java – Declaration redundancy | 38 | Kullanılmayan setter, yapıcı vb. (çoğu JPA ve JSON eşlemesi için gerekli); işlevsel etkisi yok |
+| Java – Numeric issues – Integer division in floating-point context | 1 | **Gerçek hata (H-09)** |
+
+![IntelliJ inceleme özeti](img/intellij_inceleme.png)
+
+![IntelliJ - H-09'u gösteren uyarı](img/intellij_h09.png)
+
+**Bulgular tablosu:**
 
 | # | Araç | Dosya:Satır | Kural / Bulgu | Önem | Yorum |
 |---|------|-------------|---------------|------|-------|
-| 1 | | | | | |
+| 1 | Checkstyle | — | 0 ihlal | — | Kod stili kurallara uygun; CI'daki Checkstyle adımı geçiyor |
+| 2 | IntelliJ | `AccountService.java:172` | Integer division in floating-point context: `getBalance().longValue() * annualRate / 100 / 12` | Kritik | Kuruşlar `longValue()` ile atılıyor, bölme tam sayıyla yapılıyor → faiz kuruşa yuvarlanmıyor. **H-09'u kod çalıştırılmadan tespit etti** |
+| 3 | IntelliJ | `Account.java`, `Transaction.java` | Unresolved database references (JPA) | Bilgi | Yanlış alarm (IDE'de veri kaynağı yok) |
+| 4 | IntelliJ | `dto/*`, `Transaction.java` | Declaration redundancy (38) | Düşük | Kullanılmayan erişimciler; temizlenebilir, davranışı etkilemez |
+| 5 | Kod incelemesi | `Account.java:31` | Para tutarı `Double` ile tutuluyor | Orta | G-1 "en küçük birim 1 kuruş" kuralı için ikili kayan nokta uygun değil (`BigDecimal` beklenir); yuvarlama hatalarına açık. Testlerde 0,001 tolerans kullanıldı (G-2) |
+| 6 | Kod incelemesi | `AccountService.java:233-234`, `Account.java:24` | Hesap numarası rastgele üretiliyor; tekrar kontrolü ve `unique` kısıtı yok | Yüksek (risk) | R-1.5 "hiçbir koşulda iki hesap aynı numarayı almamalı" kod düzeyinde garanti edilmiyor; testle kanıtlanmadı |
+| 7 | Kod incelemesi | `AccountService.java:86, 122, 126`; `Account.java` | Bakiye kilitsiz "oku → topla → yaz" ile güncelleniyor; `@Version` / satır kilidi yok | Kritik | Eşzamanlı isteklerde kayıp güncelleme riski. Performans testinde doğrulandı (**H-14, H-15**) |
+| 8 | Kod incelemesi | `AccountController.java:51` | Hesap yoksa `ResponseEntity.ok(null)` | Orta | 404 yerine 200 döner (**H-13**); servisteki 404 fırlatan `getAccount` kullanılmamış |
+| 9 | Kod incelemesi | `AccountController.java:36` | `createAccount` isteğinde `@Valid` yok, `AccountCreateRequest` alanlarında doğrulama anotasyonu yok | Düşük | Doğrulama yalnızca servise bırakılmış; negatif başlangıç bakiyesi kontrolü de servis tarafında unutulmuş (**H-10**) |
+| 10 | Kod incelemesi | `AccountService.java:80, 207, 223` | Sınır karşılaştırmalarında tutarsız operatörler (`< 0`, `>=`) | Orta | Aynı türden kontroller farklı operatörlerle yazılmış; sınır değer hataları (**H-01, H-02, H-08**) |
+
+**Değerlendirme:** Biçim denetleyicisi (Checkstyle) temiz sonuç verse de kodda ciddi mantık hataları vardır; stil
+uygunluğu doğruluk anlamına gelmez. IntelliJ'in sayısal analiz kuralı, dinamik testlerle bulunan H-09'u kod
+çalıştırılmadan tek başına göstermiştir. Elle yapılan inceleme ise diğer hataların kök nedenlerini doğrulamış ve
+eşzamanlılık riskini (H-14/H-15) performans testinden önce işaret etmiştir.
 
 ---
 
@@ -592,13 +633,15 @@ Ekran görüntüleri: `performans/sonuclar/yerel/`.
 ---
 
 ## 8. CI/CD Pipeline
-(GitHub Actions ekran görüntüsü)
 
 Pipeline (`.github/workflows/ci.yml`) `main` dalına yapılan her push'ta çalışır: Checkstyle → derleme →
 `@hata` etiketi olmayan testler (geçmek zorunda) → `@hata` etiketli testler (kırmızı olmaları beklenir) →
 JaCoCo raporu. Hatayı yakalayan testler `@Tag("hata")` ile etiketlendiği için pipeline yeşil kalmaktadır.
 
-<!-- Ekran görüntüsü: docs/img/ altına eklenecek -->
+Proje boyunca her adım (kara kutu, beyaz kutu, TDD'nin kırmızı/yeşil/yeniden düzenleme adımları, BDD, entegrasyon,
+Postman, performans, rapor bölümleri) ayrı commit'lerle gönderilmiş ve tüm çalıştırmalar yeşil tamamlanmıştır.
+
+![GitHub Actions - yeşil çalıştırmalar](img/ci_yesil.png)
 
 ---
 
@@ -810,6 +853,65 @@ içerdiği için yalnızca Postman'de tutulmuş, repoya eklenmemiştir; ekran g�
 ---
 
 ## 10. Sonuç ve Değerlendirme
+
+Kısım 1'de **15 hata** bulunmuştur: 5 Kritik · 5 Yüksek · 4 Orta · 1 Düşük. Yaklaşık 160 otomatik test (70 kara kutu,
+12 beyaz kutu, 3 TDD, 45 BDD çalıştırması, 32 entegrasyon), 42 istekli bir Postman koleksiyonu ve bir JMeter yük testi
+yazılmıştır.
+
+### 10.1 Hangi teknik hangi hatayı buldu?
+
+| Hata | EP | BVA | Karar T. | Durum G. | Beyaz kutu | Statik | BDD | API (MockMvc) | Postman | Performans |
+|------|----|-----|----------|----------|------------|--------|-----|---------------|---------|------------|
+| H-01 0 TL yatırma | | ✔ | | | | | | ✔ | ✔ | |
+| H-02 Tam bakiye çekilemiyor | | ✔ | | | | | ✔ | | ✔ | |
+| H-03 Bakiyeli hesap kapanıyor | | | | ✔ | | | ✔ | | ✔ | |
+| H-04 Tekrar dondurma | | | | ✔ | | | ✔ | | ✔ | |
+| H-05 Kapalı/donuk hedefe transfer | | | ✔ | | | | ✔ | | ✔ | |
+| H-06 Aynı hesaba transfer | | | ✔ | | | | ✔ | ✔ | ✔ | |
+| H-07 Donuk hesaptan çekim | ✔ | | | | | | ✔ | ✔ | ✔ | |
+| H-08 PREMIUM 20.000 sınırı | | ✔ | ✔ | | | | ✔ | | ✔ | |
+| H-09 Faiz yuvarlama | ✔ | | | | ✔ | ✔ | ✔ | | ✔ | |
+| H-10 Negatif başlangıç bakiyesi | | ✔ | | | | | ✔ | | ✔ | |
+| H-11 FAILED kaydı yok | ✔ | | | | | | | | | |
+| H-12 Günlük limit tarih filtresi | | | | | ✔ | | | | | |
+| H-13 Olmayan hesap 200 | | | | | | | | ✔ | ✔ | |
+| H-14 Eşzamanlı yatırma kaybı | | | | | | | | | | ✔ |
+| H-15 Eşzamanlı transfer tutarsızlığı | | | | | | | | | | ✔ |
+
+- **Sınır değer analizi** sınır operatörü hatalarını (H-01, H-02, H-08, H-10) yakaladı; aynı kuralların sınır dışı
+  değerleri (ör. −100 TL) doğru çalıştığı için bu hatalar yalnızca tam sınırda görüldü.
+- **Durum geçişi** ve **karar tablosu**, kuralların kombinasyonlarında unutulmuş kontrolleri (H-03, H-04, H-05, H-06)
+  sistematik olarak ortaya çıkardı.
+- **BDD**, kara kutuda bulunan hataların 9'unu iş diliyle yazılmış senaryolarla yeniden gösterdi; **Postman** 11
+  hatayı gerçek HTTP üzerinden, yerelde ve canlı serviste aynı şekilde doğruladı.
+
+### 10.2 Yalnızca belirli bir teknikle bulunabilen hatalar
+
+- **H-12 → yalnızca beyaz kutu:** Kara kutu testinde zaman ilerletilemediği için "dünkü çekimler bugünün limitine
+  sayılıyor mu?" sorusu sınanamadı; kod okunup test verisine dün tarihli kayıt eklenerek bulundu.
+- **H-13 → yalnızca HTTP katmanı (API/Postman):** Servis katmanı doğru çalışıyor; hata controller'da olduğu için servisi
+  doğrudan çağıran testler göremedi.
+- **H-14, H-15 → yalnızca performans testi:** Tek kullanıcılı testlerde istekler sırayla geldiği için hiç ortaya çıkmadı.
+  Üstelik yük testinin hata yüzdesi (%0 – %1,9) ve hızı iyi görünüyordu; hata ancak test sonunda bakiyelerin
+  matematiksel tutarlılığı kontrol edilince görüldü. Bu, performans testinde yalnızca süre ölçmenin yetmediğini gösterdi.
+- **H-11 → yalnızca kara kutu (EP, §6 tablosu):** Reddedilen işlemlerin kaydı API cevabında görünmediği için diğer
+  tekniklerde gözden kaçtı.
+- **H-09** ise en çok teknikle görülen hatadır; statik analiz aracı (IntelliJ) bu hatayı kodu çalıştırmadan da buldu.
+
+### 10.3 Baştan başlasaydım neyi farklı yapardım?
+
+- **Statik analizi en başta çalıştırırdım.** IntelliJ incelemesi H-09'u saniyeler içinde gösterdi; kod incelemesi de
+  kilit eksikliğini erkenden işaret ediyordu. Testleri bu ipuçlarına göre önceliklendirmek zaman kazandırırdı.
+- **Eşzamanlılığı daha erken test ederdim.** En kritik iki hata en son, yük testinde çıktı. JUnit içinde birkaç iş
+  parçacığıyla aynı hesaba yatırma yapan küçük bir test, bu riski geliştirme aşamasında yakalayabilirdi.
+- **Zamanı test edilebilir kılmayı önerirdim.** Günlük limit gibi tarihe bağlı kurallar için uygulamaya sabitlenebilir bir
+  saat (`Clock`) verilseydi H-12 kara kutu testiyle de bulunabilirdi.
+- **Test kimliklerini ve izlenebilirliği baştan planlardım.** Gereksinim → test ID → hata no eşlemesini ilk günden bir
+  tabloda tutmak, raporu yazarken ve aynı hatayı farklı tekniklerle doğrularken işi kolaylaştırdı; bunu daha da erken
+  kurardım.
+- **Her aracın sınırını bilerek kullanırdım:** Checkstyle'ın 0 ihlal vermesi kodun doğru olduğu anlamına gelmiyor; JMeter'ın
+  %0 hata vermesi verinin doğru olduğu anlamına gelmiyor. Her teknik farklı bir hata sınıfını görüyor, bu yüzden
+  birlikte kullanılmaları gerekiyor.
 
 ---
 
