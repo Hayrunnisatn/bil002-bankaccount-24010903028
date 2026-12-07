@@ -4,7 +4,7 @@
 **Öğrenci No:** 24010903028
 **Tarih:** 7 Aralık 2026
 **Kısım 1 Repo URL (BankAccount):** https://github.com/Hayrunnisatn/bil002-bankaccount-24010903028
-**Kısım 2 Repo URL (Selenium + Cucumber):**
+**Kısım 2 Repo URL (Selenium + Cucumber):** https://github.com/Hayrunnisatn/bil002-selenium-24010903028
 
 ---
 
@@ -917,25 +917,126 @@ yazılmıştır.
 
 # KISIM 2 — Selenium + Cucumber (Web Otomasyonu)
 
+**Repo:** https://github.com/Hayrunnisatn/bil002-selenium-24010903028 · Kurulum ve çalıştırma ayrıntıları reponun
+`README.md` dosyasındadır.
+
 ### K2.1 Seçilen Uygulama
-- **Site / uygulama:**
+- **Site / uygulama:** https://the-internet.herokuapp.com — UI otomasyonu alıştırması için hazırlanmış, herkese açık
+  deneme sitesi (75 örnek sayfa).
 - **Neden seçildi:**
-- **Test edilen akışlar (en az 2):**
+  - Otomasyon amacıyla yapılmış, reklam/açılır pencere içermeyen ve uzun süredir kararlı bir site; testler
+    değerlendirme günü de aynı şekilde çalışabilir.
+  - Kayıt gerektirmez; giriş sayfası demo hesabını (`tomsmith` / `SuperSecretPassword!`) kendisi verir. Gerçek
+    kişisel hesap, CAPTCHA, 2FA veya ödeme akışı yoktur.
+  - Sonradan yüklenen, eklenen, silinen ve etkinleşen öğeler (Dynamic Loading, Dynamic Controls) içerdiği için
+    açık bekleme stratejisini göstermek için uygundur.
+  - Çok sayıda bağımsız sayfa olduğu için kendi akış ve senaryo seçimimizi yapabildik.
+- **Test edilen akışlar (5 sayfa / işlev):**
+  1. **Giriş ve güvenli alan** (`/login`, `/secure`): geçerli giriş, çıkış, giriş yapmadan erişim, geçersiz bilgiler
+  2. **Dinamik yükleme** (`/dynamic_loading/1`, `/dynamic_loading/2`): butona basınca birkaç saniye sonra gelen içerik
+  3. **Dinamik kontroller** (`/dynamic_controls`): onay kutusunu kaldırma/geri ekleme, metin kutusunu etkinleştirme
+  4. **Açılır menü** (`/dropdown`): varsayılan durum ve seçim
+  5. **Onay kutuları** (`/checkboxes`): işaretleme ve işaret kaldırma
+
+**Teknoloji:** Java 17 · Maven · Selenium WebDriver 4.25 (sürücü Selenium Manager ile otomatik) · Cucumber-JVM 7.18.1
+(`cucumber-java`, `cucumber-junit-platform-engine`) · JUnit 5 Platform Suite · Google Chrome.
 
 ### K2.2 Senaryo Tablosu
 
 | Feature Dosyası | Senaryo Sayısı | Pozitif/Negatif | Scenario Outline? | Kısa Açıklama |
 |-----------------|----------------|-----------------|-------------------|---------------|
-| | | | | |
+| `giris.feature` | 4 senaryo, 8 çalıştırma | 2 pozitif, 6 negatif | ✔ Geçersiz bilgilerle giriş (5 örnek: yanlış kullanıcı adı, yanlış şifre, boş kullanıcı adı, boş şifre, büyük harfli kullanıcı adı) | Geçerli giriş, çıkış, giriş yapmadan `/secure`'a erişim engeli, hatalı girişlerde doğru hata mesajı |
+| `dinamik_icerik.feature` | 3 senaryo, 4 çalıştırma | 4 pozitif | ✔ Dinamik yükleme örnek 1 (gizli öğe) ve örnek 2 (sonradan oluşturulan öğe) | Geç yüklenen metin, onay kutusunun kaldırılıp geri eklenmesi, devre dışı metin kutusunun etkinleştirilip kullanılması |
+| `form_ogeleri.feature` | 3 senaryo, 4 çalıştırma | 4 pozitif | ✔ Açılır menü seçenekleri (Option 1, Option 2) | Açılır menünün varsayılan durumu ve seçim, onay kutularının durumunun değiştirilmesi |
+| **Toplam** | **10 senaryo, 16 çalıştırma** | **10 pozitif, 6 negatif** | **3 Scenario Outline** | |
+
+Her senaryoda en az bir doğrulama vardır (sayfa başlığı, adres, bildirim mesajı, öğe metni, öğenin görünür/etkin/
+işaretli olması, seçili seçenek). Senaryolar iş diliyle yazılmıştır; locator ve kod ayrıntısı Gherkin'de yer almaz.
+
+Örnek (`giris.feature`):
+
+```gherkin
+Scenario Outline: Geçersiz bilgilerle giriş reddedilir
+  Given giriş sayfasındayım
+  When "<kullanici>" kullanıcı adı ve "<sifre>" şifresiyle giriş yaparım
+  Then giriş sayfasında kalmalıyım
+  And "<mesaj>" mesajını görmeliyim
+
+  Examples:
+    | durum                  | kullanici | sifre                | mesaj                     |
+    | yanlış kullanıcı adı   | ayse      | SuperSecretPassword! | Your username is invalid! |
+    | yanlış şifre           | tomsmith  | yanlisSifre123       | Your password is invalid! |
+    | boş kullanıcı adı      |           | SuperSecretPassword! | Your username is invalid! |
+    | boş şifre              | tomsmith  |                      | Your password is invalid! |
+    | büyük harfli kullanıcı | TOMSMITH  | SuperSecretPassword! | Your username is invalid! |
+```
 
 ### K2.3 Page Object Model Yapısı
 
 | Page Sınıfı | Sorumluluğu (hangi sayfa/eleman) |
 |-------------|----------------------------------|
-| | |
+| `BasePage` | Tüm sayfaların ortak atası: `WebDriverWait` ile bekleme metotları (görünür, tıklanabilir, kaybolma, metin gelme), sitenin her sayfasındaki bildirim kutusu (`#flash`), adres/başlık |
+| `LoginPage` | `/login`: kullanıcı adı (`#username`), şifre (`#password`), giriş butonu (`button[type='submit']`); `girisYap()`, `girisSayfasindaMi()` |
+| `SecureAreaPage` | `/secure`: sayfa başlığı (`h2`), çıkış bağlantısı (`a[href='/logout']`); `acildiMi()`, `cikisYap()`, `dogrudanAc()` |
+| `DynamicLoadingPage` | `/dynamic_loading/{1,2}`: Start butonu, yükleniyor göstergesi (`#loading`), sonuç metni (`#finish h4`) |
+| `DynamicControlsPage` | `/dynamic_controls`: onay kutusu ve Remove/Add butonu, metin kutusu ve Enable/Disable butonu, ilgili durum mesajları |
+| `DropdownPage` | `/dropdown`: açılır menü (`#dropdown`), Selenium `Select` sınıfıyla seçim |
+| `CheckboxesPage` | `/checkboxes`: onay kutuları (`#checkboxes input[type='checkbox']`); sıraya göre işaretle/kaldır/durum |
+
+Destek sınıfları: `DriverFactory` (Chrome'u açar/kapatır; `-Dheadless=true` ile penceresiz), `Hooks` (her senaryoda
+tarayıcıyı açıp kapatır; senaryo başarısız olursa ekran görüntüsünü HTML rapora ekler ve `target/ekran-goruntuleri/`'ne
+kaydeder), `CucumberTestRunner` (`@Suite` + `@SelectClasspathResource("features")`).
+
+**Adım tanımları** (`GirisAdimlari`, `DinamikIcerikAdimlari`, `FormOgeleriAdimlari`) hiçbir locator içermez; yalnızca
+page sınıflarının metotlarını çağırır ve JUnit `assert` metotlarıyla doğrulama yapar. Bütün locator'lar ilgili page
+sınıfının en üstünde `private static final By` sabitleri olarak tutulur; sitenin bir öğesi değişirse yalnızca tek bir
+satır güncellenir.
 
 ### K2.4 Bekleme (Wait) Stratejisi
 
+- **Yalnızca açık bekleme (explicit wait):** `WebDriverWait` + `ExpectedConditions`, en fazla 15 saniye.
+- **`Thread.sleep` hiçbir yerde kullanılmaz.** Örtük bekleme (implicit wait) bilinçli olarak 0'a ayarlanmıştır; iki
+  bekleme türü karıştırıldığında beklenmedik uzun gecikmeler oluşabilir.
+- Bekleme metotları `BasePage`'te toplanmıştır, page sınıfları bunları kullanır:
+
+| Durum | Kullanılan koşul | Nerede |
+|-------|------------------|--------|
+| Öğe görünene kadar | `visibilityOfElementLocated` | Sayfa açılınca formun yüklenmesi; Dynamic Loading'de sonuç metni (~5 sn) |
+| Tıklamadan önce | `elementToBeClickable` | Tüm butonlar; Dynamic Controls'ta etkinleşen metin kutusu |
+| Öğe kaybolana kadar | `invisibilityOfElementLocated` | Remove'dan sonra onay kutusunun sayfadan silinmesi |
+| Metin gelene kadar | `textToBePresentInElementLocated` | "It's gone!", "It's back!", "It's enabled!" mesajları |
+| Adres değişene kadar | `urlContains` | Girişten sonra `/secure`, çıkıştan sonra `/login` |
+| Kısa süreli kontrol | Ayrı, 0,5 sn'lik `WebDriverWait` | Yükleniyor göstergesinin artık görünmediğinin doğrulanması |
+
 ### K2.5 Karşılaşılan Sorunlar ve Çözümler
 
+| Sorun | Çözüm |
+|-------|-------|
+| Giriş butonunun `id`'si yok (`<button class="radius" type="submit">`) | Chrome Geliştirici Araçları ile HTML incelendi; formda tek gönder butonu olduğu için CSS seçici `button[type='submit']` kullanıldı (`class` gibi görünüme bağlı özellikler tercih edilmedi) |
+| Dynamic Loading'de iki örnek farklı davranıyor: örnek 1'de sonuç öğesi sayfada var ama gizli, örnek 2'de hiç yok | "Henüz görünmüyor" kontrolü beklemesiz `findElements(...)` + `isDisplayed()` ile yapıldı (öğe yoksa da gizliyse de doğru sonuç); sonuç için `visibilityOfElementLocated` ile beklendi |
+| Dynamic Controls'ta butona basıldıktan hemen sonra okunan mesaj, bir önceki işlemin mesajı olabiliyor (zamanlama/yarış durumu) | Mesaj "görünene kadar" değil, **beklenen metin gelene kadar** (`textToBePresentInElementLocated`) beklendi; ayrıca işlem metotları onay kutusu kaybolana/geri gelene kadar bekliyor |
+| Bildirim kutusunun metni kapatma işareti ("×") ve satır sonu içeriyor | Tam eşitlik yerine `contains` ile doğrulandı |
+| Scenario Outline'da boş kullanıcı adı/şifre örneği | Gherkin'de boş hücre `""` olarak geçer; `{string}` parametresi boş metni de yakaladığı için ayrı adım gerekmedi |
+| Surefire varsayılan olarak yalnızca `*Test`/`*Tests` adlı sınıfları çalıştırıyor, `CucumberTestRunner` atlanıyordu | `pom.xml`'de surefire `<includes>` ile koşucu sınıfı açıkça eklendi |
+| İskelet aşamasında `NoTestsDiscoveredException` (henüz feature yokken JUnit Suite boş takımı hata sayıyor) | Beklenen bir durumdu; ilk senaryo eklenince kendiliğinden çözüldü |
+| Feature dosyası yanlış adla (`giriss.feature`) oluşturulup sonra doğru adla yeniden yazılınca ilk senaryo iki kez çalıştı | Eski dosya `git rm` ile silindi; `target/` altındaki eski kopya için `mvn clean test` çalıştırıldı |
+| CI'da ekran olmadığı için tarayıcı penceresi açılamaz | `-Dheadless=true` parametresiyle Chrome `--headless=new` modunda çalıştırıldı |
+
 ### K2.6 Çalıştırma Sonucu
+
+**Yerel (Windows 11, Chrome, `mvn test`):** 16 senaryo çalıştırması, **16 geçti, 0 kaldı**; süre ≈ 1 dk 36 sn.
+Cucumber HTML raporu: `target/cucumber-rapor/cucumber.html` (bir kopyası repoda `docs/cucumber-rapor.html`).
+
+![Cucumber HTML raporu - 16 PASSED](img/k2_cucumber_rapor.png)
+
+**GitHub Actions (Ubuntu, headless Chrome, `mvn -B test -Dheadless=true`):** Her push'ta otomatik çalışır; ilk çalıştırma
+**yeşil**, süre 1 dk 19 sn. Cucumber HTML raporu çalıştırmanın "Artifacts" bölümüne yüklenir
+(`.github/workflows/ui-testleri.yml`).
+
+![GitHub Actions - UI testleri yeşil](img/k2_actions_yesil.png)
+
+**Uygulanan öneri (bonus) maddeleri:** başarısız senaryoda ekran görüntüsü (Cucumber `@After` kancası), headless modun
+parametreyle açılıp kapanması, GitHub Actions ile otomatik koşma, Cucumber HTML raporunun üretilip repoya eklenmesi.
+
+**Commit geçmişi:** iskelet → ilk giriş senaryosu → giriş senaryolarının tamamı → dinamik içerik → form öğeleri →
+README + CI; her adım ayrı commit olarak gönderilmiştir.
