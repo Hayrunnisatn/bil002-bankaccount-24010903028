@@ -781,6 +781,32 @@ JMeter ile 50 eşzamanlı kullanıcı altında, test sonunda bakiyelerin matemat
 - **Teknik:** Performans / yük testi + tutarlılık kontrolü. Kod incelemesi (Bölüm 3.4) olası nedeni gösterdi: hesap satırları kilitlenmeden güncelleniyor; ters yönlü eşzamanlı transferler kilit çakışmasına yol açabiliyor. Sunucu logu canlı ortamda görülemediği için 500'ün kesin istisnası doğrulanamamıştır.
 - **Etki:** Kritik (bankanın toplam parası değişiyor; geçerli müşteri işlemleri rastgele başarısız oluyor)
 
+### 9.3 Canlı servis kabul / keşif testi
+
+Bölüm 6.2'deki Postman koleksiyonu, değiştirilmeden canlı servise karşı da çalıştırılmıştır (7 Aralık 2026, 14:03).
+Yalnızca ortam değişmiştir: `BIL002-Canli` ortamında `baseUrl = https://lab.mykucukkara.com/s/<TOKEN>`. Bu ortam token
+içerdiği için yalnızca Postman'de tutulmuş, repoya eklenmemiştir; ekran görüntülerinde adresler kapatılmıştır.
+
+| | Yerel (`localhost`) | Canlı servis |
+|---|---|---|
+| İstek / test | 42 / 74 | 42 / 74 |
+| Geçen / kalan / script hatası | 63 / 11 / 0 | 61 / 13 / 0 |
+| Toplam süre / ort. yanıt | 5,5 sn / 33 ms | 22,4 sn / 437 ms |
+
+**Bulgular:**
+- **11 hatanın 11'i canlı serviste de birebir tekrarlandı** (H-01…H-10, H-13). Hatalar yerel ortama özgü değildir,
+  uygulamanın kendisindedir.
+- **Tek fark — `GET /api/accounts/{no}/summary` canlıda 404:** Bu uç nokta Bölüm 4'te TDD ile bu projeye eklenen yeni
+  özelliktir; canlı servis özgün (şablon) uygulamayı çalıştırdığı için bu özelliği içermez. Bir hata değil, iki ortam
+  arasındaki sürüm farkıdır. Fazladan kalan 2 test bu tek isteğe aittir (durum kodu ve gövde kontrolü).
+- **Yalnızca canlı serviste ve eşzamanlı yük altında görülen bulgular:** H-14 ve H-15 (Bölüm 7). Tek kullanıcılı Postman
+  çalıştırması bu hataları göstermez; 50 eşzamanlı kullanıcıyla ve bakiyelerin tutarlılık kontrolüyle ortaya çıkmıştır.
+- Canlı servis 50 eşzamanlı kullanıcıda kararlı kaldı (p90 169 ms); test sırasında servis kesintisi yaşanmadı.
+
+![Postman canlı çalıştırma - özet](img/postman_canli_ozet.png)
+
+![Postman canlı çalıştırma - kalan testler (adresler kapatılmıştır)](img/postman_canli_hatalar.png)
+
 ---
 
 ## 10. Sonuç ve Değerlendirme
