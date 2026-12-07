@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import tr.edu.sakarya.bil002.service.AccountService;
+import tr.edu.sakarya.bil002.exception.InvalidAccountStateException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -723,5 +724,47 @@ class AccountServiceBlackBoxTest {
         // EP-34 | R-10.2, R-2.1: var olmayan hesap sorgulanınca / para yatırılınca "hesap bulunamadı"
         assertThrows(Exception.class, () -> accountService.getAccount("0000000000"));
         assertThrows(Exception.class, () -> accountService.deposit("0000000000", 100.0));
+    }
+
+    // ===================== EK TESTLER — İzlenebilirlik kontrolünde bulunan boşluklar =====================
+
+    @Tag("hata")
+    @Test
+    void withdraw_kapaliHesap_durumHatasiVermeli() {
+        // EP-35 | R-3.3, §4.3, §7: CLOSED hesaptan çekim "hesap durumu uygun değil" (409) ile reddedilmeli.
+        // Kapatma için bakiye 0 olmalı (R-7.2); bu yüzden bakiye yetersizliği değil, durum hatası beklenir. Rapor: H-07
+        Account hesap = accountService.createAccount("Kapali Cekim", "STANDARD", 0.0);
+        accountService.closeAccount(hesap.getAccountNumber());
+        assertThrows(InvalidAccountStateException.class,
+                () -> accountService.withdraw(hesap.getAccountNumber(), 50.0));
+        assertEquals(AccountStatus.CLOSED, accountService.getAccount(hesap.getAccountNumber()).getStatus());
+        assertEquals(0.0, accountService.getAccount(hesap.getAccountNumber()).getBalance(), 0.001);
+    }
+
+    @Test
+    void withdraw_basarili_bakiyeVeKayit() {
+        // EP-36 | R-3.6, R-3.7, §6: başarılı çekimde yeni bakiye = eski - amount; WITHDRAWAL/SUCCESS kaydı,
+        // balanceAfter = yeni bakiye
+        Account hesap = accountService.createAccount("Basarili Cekim", "STANDARD", 1000.0);
+        Account guncel = accountService.withdraw(hesap.getAccountNumber(), 300.0);
+        assertEquals(700.0, guncel.getBalance(), 0.001);
+        List<Transaction> gecmis = accountService.getTransactionHistory(hesap.getAccountNumber());
+        assertEquals(1, gecmis.size());
+        assertEquals(TransactionType.WITHDRAWAL, gecmis.get(0).getType());
+        assertEquals(TransactionStatus.SUCCESS, gecmis.get(0).getStatus());
+        assertEquals(300.0, gecmis.get(0).getAmount(), 0.001);
+        assertEquals(700.0, gecmis.get(0).getBalanceAfter(), 0.001);
+    }
+
+    @Test
+    void transfer_kaynakKapali_reddedilmeli() {
+        // EP-37 | R-4.3, §4.3, G-4: kaynak CLOSED -> durum hatasıyla reddedilir, hedef bakiyesi değişmez
+        Account kaynak = accountService.createAccount("Kaynak Kapali", "STANDARD", 0.0);
+        Account hedef = accountService.createAccount("Hedef Acik", "STANDARD", 500.0);
+        accountService.closeAccount(kaynak.getAccountNumber());
+        assertThrows(InvalidAccountStateException.class,
+                () -> accountService.transfer(kaynak.getAccountNumber(), hedef.getAccountNumber(), 100.0));
+        assertEquals(500.0, accountService.getAccount(hedef.getAccountNumber()).getBalance(), 0.001);
+        assertEquals(AccountStatus.CLOSED, accountService.getAccount(kaynak.getAccountNumber()).getStatus());
     }
 }

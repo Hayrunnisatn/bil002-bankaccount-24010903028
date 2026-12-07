@@ -67,8 +67,10 @@ dosyasındadır ve yalnızca Gereksinimler belgesi esas alınarak, kaynak kod ok
 Her test kendi hesabını oluşturur; reddedilen işlemlerde bakiyenin değişmediği (G-4) ayrıca doğrulanır.
 Hatayı yakalayan testler `@Tag("hata")` ile etiketlenmiştir.
 
-**Özet:** 70 test — 52 geçti (✔), 18 hata yakaladı (✘, `@Tag("hata")`). Gereksinimler belgesindeki tüm kurallar
-(R-1.x … R-10.x, §3 limitleri, §4.2 durum geçişleri, §6 işlem kaydı kuralları) en az bir testle kapsanmıştır.
+**Özet:** 73 test — 54 geçti (✔), 19 hata yakaladı (✘, `@Tag("hata")`). Gereksinimler belgesindeki tüm kurallar
+(R-1.x … R-10.x, §3 limitleri, §4.2 durum geçişleri, §4.3 izin tablosu, §6 işlem kaydı kuralları) en az bir testle
+kapsanmıştır. Bu iddia, her kuralın testlerle tek tek eşleştirildiği bir izlenebilirlik kontrolüyle doğrulanmış; kontrolde
+bulunan üç boşluk EP-35…EP-37 ile kapatılmıştır.
 Bulunan hata sayısı: 11 (bkz. Bölüm 9; beyaz kutu ile bulunan H-12 için bkz. Bölüm 3).
 
 ### 2.1 Denklik Sınıfı Tablosu
@@ -109,6 +111,9 @@ Bulunan hata sayısı: 11 (bkz. Bölüm 9; beyaz kutu ile bulunan H-12 için bkz
 | EP-32 | gecmis_kapaliHesap_sorgulanabilir | R-9.4 | CLOSED hesabın geçmişi | Boş liste (hata yok) | Boş liste | ✔ |
 | EP-33 | gecmis_olmayanHesap_reddedilmeli | R-9.1 | Hesap no "0000000000" | İstisna (hesap bulunamadı) | İstisna | ✔ |
 | EP-34 | sorgu_olmayanHesap_reddedilmeli | R-10.2, R-2.1 | Hesap no "0000000000" (sorgu, yatırma) | İstisna | İstisna | ✔ |
+| EP-35 | withdraw_kapaliHesap_durumHatasiVermeli | R-3.3, §4.3, §7 | CLOSED hesaptan (bakiye 0) 50 TL çekim | Durum hatası (`InvalidAccountStateException`, API 409), CLOSED kalır | Yetersiz bakiye hatası (`InsufficientBalanceException`, API 422) | ✘ (H-07) |
+| EP-36 | withdraw_basarili_bakiyeVeKayit | R-3.6, R-3.7, §6 | 1.000 TL bakiyeden 300 TL çekim | Bakiye 700; WITHDRAWAL/SUCCESS kaydı, balanceAfter 700 | Bakiye 700; kayıt doğru | ✔ |
+| EP-37 | transfer_kaynakKapali_reddedilmeli | R-4.3, §4.3, G-4 | CLOSED kaynaktan 100 TL transfer | Durum hatası, hedef bakiyesi 500 kalır | Durum hatası, hedef 500 | ✔ |
 
 Denklik sınıfları:
 - **Tutar:** {tutar ≤ 0 → geçersiz (0 ve negatifler ayrı temsil edildi), 0 < tutar ≤ limit → geçerli, tutar > limit → geçersiz}
@@ -657,7 +662,7 @@ Postman, performans, rapor bölümleri) ayrı commit'lerle gönderilmiş ve tüm
 | H-04 | Zaten dondurulmuş hesap tekrar dondurulabiliyor | R-5.1, §4.2 | Durum geçişi | Yüksek |
 | H-05 | Dondurulmuş/kapalı hedef hesaba transfer yapılabiliyor | R-4.3 | Karar tablosu | Kritik |
 | H-06 | Aynı hesaba transfer reddedilmiyor | R-4.4 | Karar tablosu | Yüksek |
-| H-07 | Dondurulmuş hesaptan para çekilebiliyor | R-3.3, §4.3 | EP (geçersiz durum sınıfı) | Yüksek |
+| H-07 | Dondurulmuş hesaptan para çekilebiliyor; kapalı hesapta durum kontrolü yapılmıyor | R-3.3, §4.3, §7 | EP (geçersiz durum sınıfı) | Yüksek |
 | H-08 | PREMIUM hesapta tam 20.000 TL günlük çekim reddediliyor | R-3.5, §3 | Karar tablosu (hesap türü × tutar) + BVA | Orta |
 | H-09 | Aylık faiz kuruşa yuvarlanmıyor, kuruşlar kayboluyor | R-8.3 | EP (gereksinimlerdeki örnek tablo) | Kritik |
 | H-10 | Negatif başlangıç bakiyesiyle hesap açılabiliyor | R-1.4 | BVA (alt sınırın hemen altı) | Yüksek |
@@ -736,13 +741,13 @@ JMeter ile 50 eşzamanlı kullanıcı altında, test sonunda bakiyelerin matemat
 - **Teknik:** Karar tablosu
 - **Etki:** Yüksek (yasaklı işleme izin veriliyor)
 
-#### H-07 — Dondurulmuş hesaptan para çekilebiliyor
-- **İhlal edilen gereksinim:** R-3.3 ("Hesap ACTIVE olmalıdır. FROZEN veya CLOSED hesaptan çekim reddedilir"), §4.3
-- **Yeniden üretme:** STANDARD hesap aç (1.000) → `freezeAccount` → `withdraw(hesapNo, 100)`
-- **Beklenen:** Çekim reddedilmeli (API'de 409), bakiye 1.000 kalmalı
-- **Gerçekleşen:** İstisna fırlatılmadı, çekim yapıldı
-- **Yakalayan test:** `AccountServiceBlackBoxTest.withdraw_dondurulmusHesap_reddedilmeli`
-- **Teknik:** EP (hesap durumu için geçersiz sınıf). FROZEN hesaba yatırma doğru reddediliyor (EP-04); durum kontrolü işlemler arasında tutarsız.
+#### H-07 — Dondurulmuş hesaptan para çekilebiliyor; kapalı hesapta durum kontrolü yapılmıyor
+- **İhlal edilen gereksinim:** R-3.3 ("Hesap ACTIVE olmalıdır. FROZEN veya CLOSED hesaptan çekim reddedilir"), §4.3, §7 ("FROZEN/CLOSED hesapta işlem → 409")
+- **Yeniden üretme:** (a) STANDARD hesap aç (1.000) → `freezeAccount` → `withdraw(hesapNo, 100)`; (b) STANDARD hesap aç (0) → `closeAccount` → `withdraw(hesapNo, 50)`
+- **Beklenen:** (a) Çekim reddedilmeli (API'de 409), bakiye 1.000 kalmalı; (b) hesap durumu hatası (409) ile reddedilmeli
+- **Gerçekleşen:** (a) İstisna fırlatılmadı, çekim yapıldı; (b) durum hiç kontrol edilmediği için çekim yalnızca bakiye 0 olduğundan "yetersiz bakiye" (422) ile reddediliyor — kapalı hesap tesadüfen korunuyor, yanlış hata kodu dönüyor
+- **Yakalayan test:** `AccountServiceBlackBoxTest.withdraw_dondurulmusHesap_reddedilmeli` (EP-08), `AccountServiceBlackBoxTest.withdraw_kapaliHesap_durumHatasiVermeli` (EP-35)
+- **Teknik:** EP (hesap durumu için geçersiz sınıflar: FROZEN ve CLOSED). FROZEN ve CLOSED hesaba yatırma doğru reddediliyor (EP-04, EP-05); durum kontrolü işlemler arasında tutarsız. CLOSED durumu, izlenebilirlik kontrolünde R-3.3'ün ikinci yarısının testsiz kaldığı görülünce eklenmiştir.
 - **Etki:** Yüksek (dondurulmuş hesaptan para çıkışına izin veriliyor)
 
 #### H-08 — PREMIUM hesapta tam 20.000 TL günlük çekim reddediliyor
@@ -854,7 +859,7 @@ içerdiği için yalnızca Postman'de tutulmuş, repoya eklenmemiştir; ekran g�
 
 ## 10. Sonuç ve Değerlendirme
 
-Kısım 1'de **15 hata** bulunmuştur: 5 Kritik · 5 Yüksek · 4 Orta · 1 Düşük. Yaklaşık 160 otomatik test (70 kara kutu,
+Kısım 1'de **15 hata** bulunmuştur: 5 Kritik · 5 Yüksek · 4 Orta · 1 Düşük. Yaklaşık 165 otomatik test (73 kara kutu,
 12 beyaz kutu, 3 TDD, 45 BDD çalıştırması, 32 entegrasyon), 42 istekli bir Postman koleksiyonu ve bir JMeter yük testi
 yazılmıştır.
 
