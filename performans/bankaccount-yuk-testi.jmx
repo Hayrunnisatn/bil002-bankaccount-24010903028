@@ -198,7 +198,7 @@ println(&quot;HAZIRLIK: transferB = &quot; + r.accountNumber + &quot; (bakiye &q
           <hashTree/>
         </hashTree>
       </hashTree>
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="A - Ayni hesaba eszamanli para yatirma" enabled="true">
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="A - Ayni hesaba eszamanli para yatirma">
         <stringProp name="TestPlan.comments">KULLANICI kadar sanal kullanici SURE saniye boyunca ayni hesaba 10 TL yatirir.</stringProp>
         <stringProp name="ThreadGroup.num_threads">${KULLANICI}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">${RAMPA}</stringProp>
@@ -417,7 +417,7 @@ if (toplam.compareTo(beklenen) == 0) {
           <hashTree/>
         </hashTree>
       </hashTree>
-      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Summary Report" enabled="true">
+      <ResultCollector guiclass="SummaryReport" testclass="ResultCollector" testname="Summary Report">
         <boolProp name="ResultCollector.error_logging">false</boolProp>
         <objProp>
           <name>saveConfig</name>
@@ -489,7 +489,7 @@ if (toplam.compareTo(beklenen) == 0) {
         <stringProp name="filename"></stringProp>
       </ResultCollector>
       <hashTree/>
-      <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="View Results Tree (sadece kucuk denemede bakin)" enabled="true">
+      <ResultCollector guiclass="ViewResultsFullVisualizer" testclass="ResultCollector" testname="View Results Tree (sadece kucuk denemede bakin)">
         <boolProp name="ResultCollector.error_logging">false</boolProp>
         <objProp>
           <name>saveConfig</name>
