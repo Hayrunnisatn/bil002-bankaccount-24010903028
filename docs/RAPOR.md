@@ -648,6 +648,12 @@ Postman, performans, rapor bölümleri) ayrı commit'lerle gönderilmiş ve tüm
 
 ![GitHub Actions - yeşil çalıştırmalar](img/ci_yesil.png)
 
+Pipeline her çalıştırmada `@hata` etiketli testlerin özetini Actions "Summary" sayfasına yazar. Son çalıştırmada
+**38 `@hata` testinin 38'i kırmızıdır**, yani hepsi hatayı yakalamaktadır (19 kara kutu, 2 beyaz kutu, 4 entegrasyon,
+13 BDD senaryo satırı). Geçen hata testi yoktur (0), yani hiçbir kasıtlı hata gözden kaçmamaktadır.
+
+![GitHub Actions Summary - @hata özeti: 38 / 38 / 0](img/ci_hata_ozeti.png)
+
 ---
 
 ## 9. Bulunan Hatalar
